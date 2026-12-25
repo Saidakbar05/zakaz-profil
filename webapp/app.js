@@ -16,7 +16,12 @@ const step = p => Number(p.step_qty) || 1;
 const fit = (p, q) => Math.min(999999, Math.max(0, Math.round((Number(q) || 0) / step(p)) * step(p)));
 const group = p => String(p.category).split(":")[0];
 const save = () => { orderId = null; try { localStorage.setItem("cart", JSON.stringify(cart)); } catch {} };
-const pic = p => `<div class="pic" data-a="info" data-id="${esc(p.id)}" style="background-image:url('/img/${encodeURIComponent(p.id)}')"></div>`;
+const img = (p, n) => `style="background-image:url('/img/${encodeURIComponent(p.id)}?n=${n}')"`;
+const pic = p => `<div class="pic" data-a="info" data-id="${esc(p.id)}" ${img(p, 0)}></div>`;
+const gallery = p => p.photos > 1
+  ? `<div class="gallery">${Array.from({length: p.photos}, (_, n) => `<div class="pic" ${img(p, n)}></div>`).join("")}</div>
+    <small>${p.photos} ta rasm, chapga suring</small>`
+  : `<div class="pic" ${img(p, 0)}></div>`;
 const price = p => `<div><span class="price">${money(p.price)}</span> <small>/ ${esc(p.unit)}</small></div>`;
 const stepper = id => `<div class="step"><button data-a="qty" data-id="${esc(id)}" data-d="-1">−</button><input type="number" data-id="${esc(id)}" value="${cart[id]}"><button data-a="qty" data-id="${esc(id)}" data-d="1">+</button><small>${esc(byId(id).unit)}</small></div>`;
 const action = p => cart[p.id] ? `<button data-a="cart">✓ Savatda</button>` : `<button class="main" data-a="add" data-id="${esc(p.id)}">Savatga</button>`;
@@ -40,7 +45,7 @@ function home() {
 }
 function info(id) {
   const p = byId(id);
-  screen("info", `<div class="box">${pic(p)}<h3>${esc(p.name_short)}</h3>${price(p)}
+  screen("info", `<div class="box">${gallery(p)}<h3>${esc(p.name_short)}</h3>${price(p)}
     <div style="white-space:pre-line">${esc(p.description)}</div><small>${esc(p.pack_info)}</small>
     ${cart[id] ? stepper(id) : ""}${action(p)}</div>`);
 }

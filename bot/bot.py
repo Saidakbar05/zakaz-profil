@@ -44,10 +44,27 @@ async def contact(m: Message):
     if m.contact.user_id == m.from_user.id:
         phones[m.from_user.id] = "+" + m.contact.phone_number.lstrip("+")
 
-@router.message(F.photo, F.caption.regexp(r"^\d+$"), admin)
+albums = {}  # albom: tovar id
+
+@router.message(F.photo, admin)
 async def photo(m: Message):
-    ok = await asyncio.to_thread(sheets.set_product, m.caption, "photo_file_id", m.photo[-1].file_id)
-    await m.answer("✅ Rasm saqlandi" if ok else "Bunday id topilmadi")
+    pid = (m.caption or "").strip()
+    if pid.isdigit():
+        if m.media_group_id: albums[m.media_group_id] = pid
+    else:
+        pid = albums.get(m.media_group_id) if m.media_group_id else None
+    if not pid: return await m.answer("Rasm izohiga tovar id raqamini yozing, masalan: 14")
+    count = await asyncio.to_thread(sheets.add_photo, pid, m.photo[-1].file_id)
+    if count is None: return await m.answer("Bunday id topilmadi")
+    if not count: return await m.answer("10 tadan ortiq rasm qo'yib bo'lmaydi")
+    await m.answer(f"✅ {pid}-tovar: {count} ta rasm")
+
+@router.message(Command("ochir"), admin)
+async def clear_photos(m: Message, command: CommandObject):
+    pid = (command.args or "").strip()
+    if not pid.isdigit(): return await m.answer("Format: /ochir 14")
+    ok = await asyncio.to_thread(sheets.set_product, pid, "photo_file_id", "")
+    await m.answer("🗑 Rasmlar o'chirildi" if ok else "Bunday id topilmadi")
 
 ACTIONS = {  # tugma: (qaysi holatdan, yangi holat, mijozga xabar)
     "ok": ((sheets.NEW,), sheets.OK, "✅ tasdiqlandi, olib ketishingiz mumkin."),

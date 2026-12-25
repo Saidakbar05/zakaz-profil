@@ -179,6 +179,24 @@ def mark_sent(oid):
                 return
     retry(f)
 
+def photo_ids(p):
+    return [x for x in str(p.get("photo_file_id", "")).split(",") if x]
+
+def add_photo(product_id, file_id):
+    """Rasm qo'shadi. Qaytaradi: rasmlar soni; 0 - limit to'lgan; None - id topilmadi."""
+    def f():
+        for i, p in enumerate(rows("Products")):
+            if str(p["id"]) == product_id:
+                ids = photo_ids(p)
+                if file_id not in ids:
+                    if len(ids) >= 10: return 0
+                    ids.append(file_id)
+                    sheet("Products").update_cell(i + 2, header("Products").index("photo_file_id") + 1, ",".join(ids))
+                return len(ids)
+    count = retry(f)
+    products(fresh=True)
+    return count
+
 def set_product(product_id, column, value):
     def f():
         for i, p in enumerate(rows("Products")):

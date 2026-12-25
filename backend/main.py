@@ -38,7 +38,7 @@ class NewOrder(BaseModel):
 @app.get("/api/products")
 def get_products(user=Depends(current_user)):
     return [{k: v for k, v in p.items() if k not in ("photo_file_id", "photo_url", "stock_qty", "sotildi")}
-            | {"price": sheets.num(p["price"])}
+            | {"photos": len(sheets.photo_ids(p)), "price": sheets.num(p["price"])}
             for p in sheets.products() if p["status"] != "hidden" and p["id"] != ""]
 
 def mine(user):
@@ -61,10 +61,12 @@ async def new_order(n: NewOrder, user=Depends(current_user)):
     return {}
 
 @app.get("/img/{product_id}")
-async def image(product_id: str):
+async def image(product_id: str, n: int = 0):
     items = await asyncio.to_thread(sheets.products)
     p = next((p for p in items if str(p["id"]) == product_id), {})
-    if fid := p.get("photo_file_id"):
+    ids = sheets.photo_ids(p)
+    if 0 <= n < len(ids):
+        fid = ids[n]
         path = CACHE / hashlib.sha256(fid.encode()).hexdigest()
         try:
             if not path.exists():
