@@ -14,12 +14,12 @@ def current_user(x_init_data: str = Header("")):
     return json.loads(data["user"])
 
 def create_order(oid, user, cart, phone):
-    """Narx va qoldiq faqat jadvaldan olinadi. Qoldiq admin tasdiqlaganda kamayadi."""
+    """Narx faqat jadvaldan olinadi."""
     def f():
-        old = next((o for o in sheets.rows("Orders") if o["order_id"] == oid), None)
+        old = next((o for o in sheets.rows("Buyurtmalar") if str(o["raqam"]) == oid), None)
         if old:
             if str(old["user_id"]) != str(user["id"]): raise HTTPException(409, "Raqam band")
-            return old, False
+            return old
         prods = {str(p["id"]): p for p in sheets.rows("Products")}
         items = []
         for pid, qty in cart.items():
@@ -28,16 +28,15 @@ def create_order(oid, user, cart, phone):
             step = sheets.num(p["step_qty"]) or 1
             if not (0 < qty < 1e6) or abs(qty / step - round(qty / step)) > 1e-6:
                 raise HTTPException(400, f"Miqdor xato: {p['name_short']}")
-            if qty > sheets.num(p["stock_qty"]): raise HTTPException(400, f"Qoldiq yetmaydi: {p['name_short']}")
             price = sheets.num(p["price"])
             items.append({"id": pid, "name": p["name_short"], "qty": qty, "unit": p["unit"],
                           "price": price, "sum": round(price * qty)})
         if not items: raise HTTPException(400, "Savat bo'sh")
-        total = sum(i["sum"] for i in items)
-        order = {"order_id": oid, "date": sheets.now(), "user_id": user["id"],
-                 "username": user.get("username", ""), "name": user.get("first_name", ""), "phone": phone,
-                 "items_json": json.dumps(items, ensure_ascii=False), "items_total": total,
-                 "grand_total": total, "delivery_mode": "pickup", "status": "waiting_admin"}
-        sheets.append("Orders", order)
-        return order, True
+        lines = "\n".join(f"• {i['name']}: {i['qty']:g} {i['unit']} = {format(i['sum'], ',').replace(',', ' ')}" for i in items)
+        order = {"sana": sheets.now(), "raqam": oid, "mijoz": user.get("first_name", ""), "telefon": phone,
+                 "tovarlar": lines, "jami": sum(i["sum"] for i in items), "holat": sheets.NEW,
+                 "user_id": user["id"], "username": user.get("username", ""),
+                 "items_json": json.dumps(items, ensure_ascii=False)}
+        sheets.append("Buyurtmalar", order)
+        return order
     return sheets.retry(f)

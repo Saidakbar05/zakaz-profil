@@ -15,9 +15,9 @@ CACHE = Path("cache"); CACHE.mkdir(exist_ok=True)
 
 async def watcher():
     while True:
-        try: await tg.restocked()
+        try: await tg.notify_pending()  # adminga yetmagan zakazlarni qayta yuboradi
         except Exception: logging.exception("watcher")
-        await asyncio.sleep(300)
+        await asyncio.sleep(60)
 
 @asynccontextmanager
 async def lifespan(app):
@@ -37,8 +37,8 @@ class NewOrder(BaseModel):
 
 @app.get("/api/products")
 def get_products(user=Depends(current_user)):
-    return [{k: v for k, v in p.items() if k not in ("photo_file_id", "photo_url")}
-            | {"stock_qty": sheets.num(p["stock_qty"]), "price": sheets.num(p["price"])}
+    return [{k: v for k, v in p.items() if k not in ("photo_file_id", "photo_url", "stock_qty", "sotildi")}
+            | {"price": sheets.num(p["price"])}
             for p in sheets.products() if p["status"] != "hidden" and p["id"] != ""]
 
 def mine(user):
@@ -47,23 +47,17 @@ def mine(user):
 @app.get("/api/me")
 def me(user=Depends(current_user)):
     old = mine(user)
-    return {"phone": tg.phones.get(user["id"]) or (str(old[-1]["phone"]) if old else "")}
+    return {"phone": tg.phones.get(user["id"]) or (str(old[-1]["telefon"]) if old else "")}
 
 @app.get("/api/orders")
 def my_orders(user=Depends(current_user)):
-    return [{k: o[k] for k in ("order_id", "date", "grand_total", "status")} for o in mine(user)[::-1][:30]]
+    return [{k: o[k] for k in ("raqam", "sana", "tovarlar", "jami", "holat")} for o in mine(user)[::-1][:30]]
 
 @app.post("/api/orders")
 async def new_order(n: NewOrder, user=Depends(current_user)):
-    order, created = await asyncio.to_thread(create_order, n.order_id, user, n.cart, n.phone)
-    if created:
-        try: await tg.tell_admin(order)
-        except Exception: logging.exception("Adminga yuborilmadi: %s", n.order_id)
-    return {}
-
-@app.post("/api/request/{pid}")
-async def request_product(pid: str, user=Depends(current_user)):
-    await tg.add_request(pid, user)
+    await asyncio.to_thread(create_order, n.order_id, user, n.cart, n.phone)
+    try: await tg.notify_pending()
+    except Exception: logging.exception("Adminga yuborilmadi: %s", n.order_id)
     return {}
 
 @app.get("/img/{product_id}")

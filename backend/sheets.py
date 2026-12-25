@@ -4,11 +4,12 @@ import gspread, requests
 from . import config
 
 HEADERS = {
- "Products": "id category name_short description price unit step_qty pack_info stock_qty status photo_file_id photo_url weight_kg length_cm",
- "Orders": "order_id date user_id username phone items_json items_total delivery_mode delivery_lat delivery_lon delivery_distance_km delivery_est_price grand_total receipt_file_id status admin_id confirmed_at name comment expires_at reason reminded",
- "Stock_Logs": "log_id date order_id product_id delta old_stock new_stock admin_id",
- "Requests": "date user_id product_id name done",
+ "Products": "id category name_short description price unit step_qty pack_info status photo_file_id photo_url sotildi",
+ "Buyurtmalar": "sana raqam mijoz telefon tovarlar jami holat user_id username items_json admin_id yangilandi admin_xabar",
+ "Savdo": "sana raqam product_id tovar miqdor birlik narx summa",
+ "Jami": "buyurtmalar_soni jami_tushum",
 }
+NEW, OK, DONE, CANCEL = "Yangi", "Tasdiqlandi", "Berildi", "Bekor qilindi"
 lock = threading.RLock()
 _book, _cache = None, (0.0, [])
 
@@ -46,7 +47,12 @@ def init():
         names = [w.title for w in book().worksheets()]
         for title, cols in HEADERS.items():
             if title not in names:
-                book().add_worksheet(title, 1000, 25).append_row(cols.split())
+                ws = book().add_worksheet(title, 1000, 25)
+                ws.append_row(cols.split())
+                ws.freeze(rows=1)
+                ws.format("1:1", {"textFormat": {"bold": True}})
+                if title == "Buyurtmalar":
+                    ws.format("E:E", {"wrapStrategy": "WRAP"})
                 continue
             ws = sheet(title)
             head = ws.row_values(1)
@@ -58,7 +64,13 @@ def init():
     retry(f)
 
 def rows(title):
-    return sheet(title).get_all_records(value_render_option="UNFORMATTED_VALUE")
+    """Sarlavhasi bo'sh ustunlar xalaqit bermaydi."""
+    data = sheet(title).get_all_values(value_render_option="UNFORMATTED_VALUE")
+    if not data: return []
+    return [{h: v for h, v in zip(data[0], r) if h} for r in data[1:]]
+
+def header(title):
+    return sheet(title).row_values(1)
 
 def products(fresh=False):
     global _cache
@@ -67,11 +79,11 @@ def products(fresh=False):
     return _cache[1]
 
 def orders():
-    return retry(lambda: rows("Orders"))
+    return retry(lambda: rows("Buyurtmalar"))
 
 def append(title, data):
     ws = sheet(title)
-    ws.append_row([data.get(h, "") for h in ws.row_values(1)])
+    ws.append_row([data.get(h, "") for h in ws.row_values(1)], table_range="A1")
 
 def _cell(v):
     key = "numberValue" if isinstance(v, (int, float)) else "stringValue"
@@ -81,46 +93,56 @@ def _update(ws, row, col, value):
     return {"updateCells": {"rows": [{"values": [_cell(value)]}], "fields": "userEnteredValue",
             "start": {"sheetId": ws.id, "rowIndex": row, "columnIndex": col}}}
 
-def change(oid, allowed, status, admin_id="", user_id=None, **extra):
-    """Holatni o'zgartiradi. Qaytaradi: (order yoki None, xato matni)."""
+def change(oid, allowed, status, admin_id):
+    """Holatni o'zgartiradi. Qaytaradi: (order yoki None, xato matni).
+    "Berildi" bo'lganda savdo, sotildi va jami tushum bitta so'rovda yoziladi."""
     def f():
-        ows = sheet("Orders")
-        data = rows("Orders")
-        i = next((i for i, o in enumerate(data) if o["order_id"] == oid), None)
-        if i is None or (user_id and str(data[i]["user_id"]) != str(user_id)):
-            return None, "Buyurtma topilmadi"
+        data = rows("Buyurtmalar")
+        i = next((i for i, o in enumerate(data) if str(o["raqam"]) == oid), None)
+        if i is None: return None, "Buyurtma topilmadi"
         order = data[i]
-        if order["status"] not in allowed: return None, f"Allaqachon: {order['status']}"
-        upd = {"status": status, **extra}
-        if admin_id: upd |= {"admin_id": admin_id, "confirmed_at": now()}
-        reqs = []
-        if status == "approved":
-            pws, lws = sheet("Products"), sheet("Stock_Logs")
-            prods, logs = rows("Products"), []
-            col = list(prods[0]).index("stock_qty")
+        if order["holat"] not in allowed: return None, f"Allaqachon: {order['holat']}"
+        upd = {"holat": status, "admin_id": admin_id, "yangilandi": now()}
+        ows, head = sheet("Buyurtmalar"), header("Buyurtmalar")
+        reqs = [_update(ows, i + 1, head.index(k), v) for k, v in upd.items()]
+        if status == DONE:
+            pws, sws, jws = sheet("Products"), sheet("Savdo"), sheet("Jami")
+            prods, sales = rows("Products"), rows("Savdo")
+            col = header("Products").index("sotildi")
+            new = []
             for item in json.loads(order["items_json"]):
+                row = {"sana": now(), "raqam": oid, "product_id": item["id"], "tovar": item["name"],
+                       "miqdor": item["qty"], "birlik": item["unit"], "narx": item["price"], "summa": item["sum"]}
+                new.append(row)
                 j = next((j for j, p in enumerate(prods) if str(p["id"]) == item["id"]), None)
-                if j is None: return None, f"Mahsulot yo'q: {item['id']}"
-                old = num(prods[j]["stock_qty"]); new = old - item["qty"]
-                if new < 0:
-                    return None, f"Qoldiq yetmaydi: {item['name']} ({old:g})"
-                reqs.append(_update(pws, j + 1, col, new))
-                log = [uuid.uuid4().hex[:10], now(), oid, item["id"], -item["qty"], old, new, admin_id]
-                logs.append({"values": [_cell(v) for v in log]})
-            reqs.append({"appendCells": {"sheetId": lws.id, "rows": logs, "fields": "userEnteredValue"}})
-        head = list(order)
-        reqs += [_update(ows, i + 1, head.index(k), v) for k, v in upd.items()]
+                if j is not None:
+                    total = sum(num(s["miqdor"]) for s in sales if str(s["product_id"]) == item["id"])
+                    reqs.append(_update(pws, j + 1, col, total + item["qty"]))
+            shead = header("Savdo")
+            reqs.append({"appendCells": {"sheetId": sws.id, "fields": "userEnteredValue",
+                         "rows": [{"values": [_cell(r.get(h, "")) for h in shead]} for r in new]}})
+            every = sales + new
+            jami = {"buyurtmalar_soni": len({str(s["raqam"]) for s in every if s["raqam"] != ""}),
+                    "jami_tushum": sum(num(s["summa"]) for s in every)}
+            jhead = header("Jami")
+            reqs += [_update(jws, 1, jhead.index(k), v) for k, v in jami.items()]
         book().batch_update({"requests": reqs})
         return order | upd, ""
-    result = retry(f)
-    if status == "approved": products(fresh=True)
-    return result
+    return retry(f)
+
+def mark_sent(oid):
+    def f():
+        for i, o in enumerate(rows("Buyurtmalar")):
+            if str(o["raqam"]) == oid:
+                sheet("Buyurtmalar").update_cell(i + 2, header("Buyurtmalar").index("admin_xabar") + 1, 1)
+                return
+    retry(f)
 
 def set_product(product_id, column, value):
     def f():
         for i, p in enumerate(rows("Products")):
             if str(p["id"]) == product_id:
-                sheet("Products").update_cell(i + 2, list(p).index(column) + 1, value)
+                sheet("Products").update_cell(i + 2, header("Products").index(column) + 1, value)
                 return True
         return False
     ok = retry(f)

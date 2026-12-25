@@ -13,15 +13,13 @@ async function api(url, opts = {}) {
 }
 const byId = id => products.find(p => String(p.id) === id);
 const step = p => Number(p.step_qty) || 1;
-const max = p => Math.floor(p.stock_qty / step(p) + 1e-6) * step(p);
-const fit = (p, q) => Math.min(max(p), Math.max(0, Math.round((Number(q) || 0) / step(p)) * step(p)));
+const fit = (p, q) => Math.min(999999, Math.max(0, Math.round((Number(q) || 0) / step(p)) * step(p)));
 const group = p => String(p.category).split(":")[0];
 const save = () => { orderId = null; try { localStorage.setItem("cart", JSON.stringify(cart)); } catch {} };
 const pic = p => `<div class="pic" data-a="info" data-id="${esc(p.id)}" style="background-image:url('/img/${encodeURIComponent(p.id)}')"></div>`;
 const price = p => `<div><span class="price">${money(p.price)}</span> <small>/ ${esc(p.unit)}</small></div>`;
 const stepper = id => `<div class="step"><button data-a="qty" data-id="${esc(id)}" data-d="-1">−</button><input type="number" data-id="${esc(id)}" value="${cart[id]}"><button data-a="qty" data-id="${esc(id)}" data-d="1">+</button><small>${esc(byId(id).unit)}</small></div>`;
-const action = p => max(p) <= 0 ? `<button data-a="want" data-id="${esc(p.id)}">Kerak, xabar bering</button>`
-  : cart[p.id] ? `<button data-a="cart">✓ Savatda</button>` : `<button class="main" data-a="add" data-id="${esc(p.id)}">Savatga</button>`;
+const action = p => cart[p.id] ? `<button data-a="cart">✓ Savatda</button>` : `<button class="main" data-a="add" data-id="${esc(p.id)}">Savatga</button>`;
 
 function screen(name, html) {
   view = name;
@@ -38,7 +36,7 @@ function home() {
   const s = $("#search").value.toLowerCase();
   const list = products.filter(p => (!cat || group(p) === cat) && `${p.name_short} ${p.description}`.toLowerCase().includes(s));
   screen("home", list.length ? `<div id="grid">${list.map(p => `<div class="card">${pic(p)}<b data-a="info" data-id="${esc(p.id)}">${esc(p.name_short)}</b>
-    ${price(p)}<small>${max(p) > 0 ? `Omborda: ${p.stock_qty}` : "Tugagan"}</small>${action(p)}</div>`).join("")}</div>` : `<p class="empty">Mahsulot topilmadi</p>`);
+    ${price(p)}${action(p)}</div>`).join("")}</div>` : `<p class="empty">Mahsulot topilmadi</p>`);
 }
 function info(id) {
   const p = byId(id);
@@ -57,10 +55,10 @@ function basket() {
     <button class="main" data-a="order">Buyurtma berish</button></div>`);
 }
 async function orders() {
-  const names = {waiting_admin: "⏳ Kutilmoqda", approved: "✅ Tasdiqlangan", rejected: "❌ Rad etilgan"};
+  const names = {"Yangi": "⏳ Kutilmoqda", "Tasdiqlandi": "✅ Tasdiqlandi, olib ketishingiz mumkin", "Berildi": "📦 Topshirildi", "Bekor qilindi": "❌ Bekor qilindi"};
   const list = await api("/api/orders");
-  screen("orders", list.map(o => `<div class="box"><b>${esc(o.order_id)}</b><small>${esc(o.date)}</small>
-    <span class="price">${money(o.grand_total)}</span><span>${names[o.status] || esc(o.status)}</span></div>`).join("") || `<p class="empty">Hali buyurtma yo'q</p>`);
+  screen("orders", list.map(o => `<div class="box"><b>${esc(names[o.holat] || o.holat)}</b><small>${esc(o.raqam)}, ${esc(o.sana)}</small>
+    <div style="white-space:pre-line">${esc(o.tovarlar)}</div><span class="price">${money(o.jami)}</span></div>`).join("") || `<p class="empty">Hali buyurtma yo'q</p>`);
 }
 async function refresh() {
   products = await api("/api/products");
@@ -79,7 +77,6 @@ const actions = {
   cat: id => { cat = id; home(); },
   add: id => { cart[id] = fit(byId(id), step(byId(id))); save(); tg.HapticFeedback?.impactOccurred("light"); view === "info" ? info(id) : home(); },
   qty: (id, d) => setQty(id, cart[id] + d * step(byId(id))),
-  want: async id => { await api(`/api/request/${encodeURIComponent(id)}`, {method: "POST"}); tg.showAlert("Tovar kelganda bot xabar beradi"); },
   contact: () => tg.requestContact(ok => {
     let tries = 0;
     const poll = async () => {
@@ -93,7 +90,7 @@ const actions = {
     phone = $("#phone").value.trim();
     if (!phone) throw Error("Telefon raqamini kiriting");
     const hex = [...crypto.getRandomValues(new Uint8Array(3))].map(b => b.toString(16).padStart(2, "0")).join("").toUpperCase();
-    orderId ||= `MX-${new Date().toISOString().slice(2, 10).replaceAll("-", "")}-${hex}`;
+    orderId ||= `MX-${new Date(Date.now() + 5 * 36e5).toISOString().slice(2, 10).replaceAll("-", "")}-${hex}`;
     await api("/api/orders", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({order_id: orderId, cart, phone})});
     cart = {}; save();
     await orders();
