@@ -1,0 +1,6 @@
+aiogram>=3.17,<4
+fastapi
+uvicorn[standard]
+gspread>=6,<7
+python-multipart
+python-dotenv

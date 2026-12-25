@@ -1,0 +1,116 @@
+const tg = Telegram.WebApp; tg.ready(); tg.expand();
+const $ = s => document.querySelector(s);
+const esc = v => String(v ?? "").replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const money = v => Number(v).toLocaleString("ru-RU") + " so'm";
+let products = [], cart = {}, cat = "", view = "home", phone = "", orderId;
+try { cart = JSON.parse(localStorage.getItem("cart")) || {}; } catch {}
+
+async function api(url, opts = {}) {
+  const r = await fetch(url, {...opts, headers: {...opts.headers, "X-Init-Data": tg.initData}});
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw Error(typeof data.detail === "string" ? data.detail : "Ma'lumotlarni tekshirib, qayta urinib ko'ring");
+  return data;
+}
+const byId = id => products.find(p => String(p.id) === id);
+const step = p => Number(p.step_qty) || 1;
+const max = p => Math.floor(p.stock_qty / step(p) + 1e-6) * step(p);
+const fit = (p, q) => Math.min(max(p), Math.max(0, Math.round((Number(q) || 0) / step(p)) * step(p)));
+const group = p => String(p.category).split(":")[0];
+const save = () => { orderId = null; try { localStorage.setItem("cart", JSON.stringify(cart)); } catch {} };
+const pic = p => `<div class="pic" data-a="info" data-id="${esc(p.id)}" style="background-image:url('/img/${encodeURIComponent(p.id)}')"></div>`;
+const price = p => `<div><span class="price">${money(p.price)}</span> <small>/ ${esc(p.unit)}</small></div>`;
+const stepper = id => `<div class="step"><button data-a="qty" data-id="${esc(id)}" data-d="-1">−</button><input type="number" data-id="${esc(id)}" value="${cart[id]}"><button data-a="qty" data-id="${esc(id)}" data-d="1">+</button><small>${esc(byId(id).unit)}</small></div>`;
+const action = p => max(p) <= 0 ? `<button data-a="want" data-id="${esc(p.id)}">Kerak, xabar bering</button>`
+  : cart[p.id] ? `<button data-a="cart">✓ Savatda</button>` : `<button class="main" data-a="add" data-id="${esc(p.id)}">Savatga</button>`;
+
+function screen(name, html) {
+  view = name;
+  $("#view").innerHTML = html;
+  $("#filters").hidden = name !== "home";
+  document.querySelectorAll("#bar button").forEach(b => b.classList.toggle("on", b.dataset.a === name));
+  const n = Object.keys(cart).length;
+  $("#count").hidden = !n; $("#count").textContent = n;
+  if (tg.isVersionAtLeast("6.1")) tg.BackButton[name === "home" ? "hide" : "show"]();
+}
+function home() {
+  $("#tabs").innerHTML = ["", ...new Set(products.map(group))].map(c =>
+    `<button data-a="cat" data-id="${esc(c)}" class="${c === cat ? "on" : ""}">${esc(c || "Hammasi")}</button>`).join("");
+  const s = $("#search").value.toLowerCase();
+  const list = products.filter(p => (!cat || group(p) === cat) && `${p.name_short} ${p.description}`.toLowerCase().includes(s));
+  screen("home", list.length ? `<div id="grid">${list.map(p => `<div class="card">${pic(p)}<b data-a="info" data-id="${esc(p.id)}">${esc(p.name_short)}</b>
+    ${price(p)}<small>${max(p) > 0 ? `Omborda: ${p.stock_qty}` : "Tugagan"}</small>${action(p)}</div>`).join("")}</div>` : `<p class="empty">Mahsulot topilmadi</p>`);
+}
+function info(id) {
+  const p = byId(id);
+  screen("info", `<div class="box">${pic(p)}<h3>${esc(p.name_short)}</h3>${price(p)}
+    <div style="white-space:pre-line">${esc(p.description)}</div><small>${esc(p.pack_info)}</small>
+    ${cart[id] ? stepper(id) : ""}${action(p)}</div>`);
+}
+function basket() {
+  const ids = Object.keys(cart);
+  if (!ids.length) return screen("cart", `<p class="empty">Savat bo'sh</p>`);
+  const total = ids.reduce((t, id) => t + byId(id).price * cart[id], 0);
+  screen("cart", ids.map(id => `<div class="box"><b>${esc(byId(id).name_short)}</b>${stepper(id)}<span class="price">${money(byId(id).price * cart[id])}</span></div>`).join("") +
+    `<div class="box"><div>Jami: <span class="price">${money(total)}</span></div>
+    <input id="phone" type="tel" placeholder="Telefon raqamingiz" value="${esc(phone)}">
+    <button data-a="contact">Raqamni Telegramdan olish</button>
+    <button class="main" data-a="order">Buyurtma berish</button></div>`);
+}
+async function orders() {
+  const names = {waiting_admin: "⏳ Kutilmoqda", approved: "✅ Tasdiqlangan", rejected: "❌ Rad etilgan"};
+  const list = await api("/api/orders");
+  screen("orders", list.map(o => `<div class="box"><b>${esc(o.order_id)}</b><small>${esc(o.date)}</small>
+    <span class="price">${money(o.grand_total)}</span><span>${names[o.status] || esc(o.status)}</span></div>`).join("") || `<p class="empty">Hali buyurtma yo'q</p>`);
+}
+async function refresh() {
+  products = await api("/api/products");
+  for (const id in cart) { const p = byId(id), q = p ? fit(p, cart[id]) : 0; if (q) cart[id] = q; else delete cart[id]; }
+}
+function setQty(id, q) {
+  const n = fit(byId(id), q);
+  if (n) cart[id] = n; else delete cart[id];
+  save();
+  if (view === "info") return info(id);
+  phone = $("#phone").value;
+  basket();
+}
+const actions = {
+  home, info, orders, cart: basket,
+  cat: id => { cat = id; home(); },
+  add: id => { cart[id] = fit(byId(id), step(byId(id))); save(); tg.HapticFeedback?.impactOccurred("light"); view === "info" ? info(id) : home(); },
+  qty: (id, d) => setQty(id, cart[id] + d * step(byId(id))),
+  want: async id => { await api(`/api/request/${encodeURIComponent(id)}`, {method: "POST"}); tg.showAlert("Tovar kelganda bot xabar beradi"); },
+  contact: () => tg.requestContact(ok => {
+    let tries = 0;
+    const poll = async () => {
+      const me = await api("/api/me");
+      if (me.phone) { phone = me.phone; if (view === "cart") $("#phone").value = phone; }
+      else if (++tries < 5) setTimeout(poll, 1000);
+    };
+    if (ok) setTimeout(poll, 1000);
+  }),
+  order: async () => {
+    phone = $("#phone").value.trim();
+    if (!phone) throw Error("Telefon raqamini kiriting");
+    const hex = [...crypto.getRandomValues(new Uint8Array(3))].map(b => b.toString(16).padStart(2, "0")).join("").toUpperCase();
+    orderId ||= `MX-${new Date().toISOString().slice(2, 10).replaceAll("-", "")}-${hex}`;
+    await api("/api/orders", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({order_id: orderId, cart, phone})});
+    cart = {}; save();
+    await orders();
+    tg.showAlert("Buyurtma adminga yuborildi");
+  },
+};
+document.addEventListener("click", async e => {
+  const b = e.target.closest("[data-a]");
+  if (!b) return;
+  try { b.disabled = true; await actions[b.dataset.a](b.dataset.id, Number(b.dataset.d)); }
+  catch (err) { tg.showAlert(err.message); }
+  b.disabled = false;
+});
+document.addEventListener("change", e => { if (e.target.type === "number") setQty(e.target.dataset.id, e.target.value); });
+tg.BackButton.onClick(home);
+$("#search").oninput = home;
+refresh().then(async () => {
+  phone = (await api("/api/me")).phone;
+  new URLSearchParams(location.search).get("view") === "orders" ? await orders() : home();
+}).catch(e => $("#view").textContent = e.message);
