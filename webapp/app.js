@@ -31,12 +31,12 @@ function screen(name, html) {
   view = name;
   $("#view").innerHTML = html;
   $("#filters").hidden = name !== "home";
-  document.querySelectorAll("#bar button").forEach(b => b.classList.toggle("on", b.dataset.a === name));
+  document.querySelectorAll("#bar button").forEach(b => b.classList.toggle("on", b.dataset.a === (name === "checkout" ? "cart" : name)));
   const n = Object.keys(cart).length;
   $("#count").hidden = !n; $("#count").textContent = n;
-  const total = Object.keys(cart).reduce((t, id) => t + byId(id).price * cart[id], 0);
-  $("#buy").hidden = !n || !["home", "info"].includes(name);
-  $("#buy").textContent = `Buyurtma berish · ${money(total)} →`;
+  $("#buy").hidden = !n || !["home", "info", "cart"].includes(name);
+  $("#buy").dataset.a = name === "cart" ? "checkout" : "cart";
+  $("#buy").textContent = `${name === "cart" ? "Davom etish" : "Buyurtma berish"} · ${money(total())} →`;
   if (tg.isVersionAtLeast("6.1")) tg.BackButton[name === "home" ? "hide" : "show"]();
 }
 function home() {
@@ -53,18 +53,24 @@ function info(id) {
     <div style="white-space:pre-line">${esc(p.description)}</div><small>${esc(p.pack_info)}</small>
     ${action(p)}</div>`);
 }
+const total = () => Object.keys(cart).reduce((t, id) => t + byId(id).price * cart[id], 0);
 function basket() {
   const ids = Object.keys(cart);
   if (!ids.length) return screen("cart", `<p class="empty">Savat bo'sh</p>`);
-  const total = ids.reduce((t, id) => t + byId(id).price * cart[id], 0);
-  screen("cart", ids.map(id => `<div class="box"><b>${esc(byId(id).name_short)}</b>${stepper(id)}<span class="price">${money(byId(id).price * cart[id])}</span></div>`).join("") +
-    `<div class="box"><div>Jami: <span class="price">${money(total)}</span></div>
-    <input id="phone" type="tel" placeholder="Telefon raqamingiz" value="${esc(phone)}">
+  screen("cart", ids.map(id => `<div class="row">${pic(byId(id))}<div class="info">
+    <div class="top"><b>${esc(byId(id).name_short)}</b><button data-a="remove" data-id="${esc(id)}">✕</button></div>
+    <div class="top">${stepper(id)}<span class="sum">${money(byId(id).price * cart[id])}</span></div></div></div>`).join(""));
+}
+function checkout() {
+  if (!Object.keys(cart).length) return basket();
+  screen("checkout", `<div class="box">
     <div class="seg">${[["pickup", "O'zim olib ketaman"], ["delivery", "Yetkazib berish"]].map(([k, t]) =>
       `<button data-a="mode" data-id="${k}" class="${mode === k ? "on" : ""}">${t}</button>`).join("")}</div>
     ${mode === "delivery" ? `<textarea id="addr" rows="3" maxlength="300" placeholder="Manzil va mo'ljal">${esc(address)}</textarea>
     <small>Yetkazish narxi operator bilan kelishiladi.</small>` : ""}
+    <input id="phone" type="tel" placeholder="Telefon raqamingiz" value="${esc(phone)}">
     <button data-a="contact">Raqamni Telegramdan olish</button>
+    <div>Jami: <span class="price">${money(total())}</span></div>
     <button class="main" data-a="order">Buyurtma berish</button></div>`);
 }
 async function orders() {
@@ -83,20 +89,20 @@ function setQty(id, q) {
   save();
   if (view === "home") return home();
   if (view === "info") return info(id);
-  phone = $("#phone").value;
   basket();
 }
 const actions = {
-  home, info, orders, cart: basket,
+  home, info, orders, cart: basket, checkout,
+  remove: id => { delete cart[id]; save(); basket(); },
   cat: id => { cat = id; home(); },
   add: id => { cart[id] = fit(byId(id), step(byId(id))); save(); tg.HapticFeedback?.impactOccurred("light"); view === "info" ? info(id) : home(); },
   qty: (id, d) => setQty(id, cart[id] + d * step(byId(id))),
-  mode: id => { mode = id; orderId = null; basket(); },
+  mode: id => { mode = id; orderId = null; checkout(); },
   contact: () => tg.requestContact(ok => {
     let tries = 0;
     const poll = async () => {
       const me = await api("/api/me");
-      if (me.phone) { phone = me.phone; if (view === "cart") $("#phone").value = phone; }
+      if (me.phone) { phone = me.phone; if (view === "checkout") $("#phone").value = phone; }
       else if (++tries < 5) setTimeout(poll, 1000);
     };
     if (ok) setTimeout(poll, 1000);
@@ -121,7 +127,7 @@ document.addEventListener("click", async e => {
   b.disabled = false;
 });
 document.addEventListener("change", e => { if (e.target.type === "number") setQty(e.target.dataset.id, e.target.value); });
-tg.BackButton.onClick(home);
+tg.BackButton.onClick(() => view === "checkout" ? basket() : home());
 document.addEventListener("input", e => {
   if (e.target.id === "phone") phone = e.target.value;
   if (e.target.id === "addr") address = e.target.value;

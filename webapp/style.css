@@ -20,3 +20,9 @@ i{font-style:normal;background:var(--accent);color:#fff;border-radius:99px;paddi
 .card .step{justify-content:space-between;gap:4px}.card .step button{width:38px;flex:none;padding:8px 0}.card .step input{width:100%;min-width:0;padding:8px 2px}.card .step small{display:none}
 textarea{width:100%;resize:vertical;background:var(--bg)}
 .seg{display:flex;gap:8px}.seg button{flex:1;background:var(--bg);font-size:13px}.seg .on{background:var(--accent);color:#fff}
+.row{display:flex;gap:10px;background:var(--card);border-radius:14px;padding:8px;margin-bottom:8px}
+.row .pic{width:64px;height:64px;flex:none}.row .info{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
+.row .top{display:flex;justify-content:space-between;align-items:center;gap:8px}.row b{font-size:13px}
+.row .top>button{padding:2px 6px;background:none;color:var(--mute)}
+.row .step{gap:4px}.row .step button{width:32px;padding:4px 0}.row .step input{width:52px;padding:4px}.row .step small{display:none}
+.sum{font-weight:800;white-space:nowrap}

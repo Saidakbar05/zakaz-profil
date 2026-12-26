@@ -102,6 +102,16 @@ async def photo(m: Message):
     if not count: return await m.answer("10 tadan ortiq rasm qo'yib bo'lmaydi")
     await m.answer(f"✅ {pid}-tovar: {count} ta rasm")
 
+@router.message(Command("zakazlar"), admin, (F.chat.type == "private") | (F.chat.id == config.ADMIN_CHAT_ID))
+async def open_orders(m: Message):
+    found = [o for o in await asyncio.to_thread(sheets.orders) if o["holat"] in (sheets.NEW, sheets.OK)]
+    if not found: return await m.answer("✨ Ochiq buyurtma yo'q")
+    new = sum(o["holat"] == sheets.NEW for o in found)
+    await m.answer(f"📋 Ochiq buyurtmalar: {len(found)}\n🆕 Yangi: {new}   ✅ Tasdiqlangan: {len(found) - new}"
+                   + ("\n\nOxirgi 10 tasi:" if len(found) > 10 else ""))
+    for o in found[-10:]:
+        await m.answer(order_text(o), reply_markup=buttons(o), parse_mode="HTML")
+
 @router.message(Command("ochir"), admin)
 async def clear_photos(m: Message, command: CommandObject):
     pid = (command.args or "").strip()
