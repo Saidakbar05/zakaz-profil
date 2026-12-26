@@ -69,14 +69,14 @@ function checkout() {
     ${mode === "delivery" ? `<textarea id="addr" rows="3" maxlength="300" placeholder="Manzil va mo'ljal">${esc(address)}</textarea>
     <small>Yetkazish narxi operator bilan kelishiladi.</small>` : ""}
     <input id="phone" type="tel" placeholder="Telefon raqamingiz" value="${esc(phone)}">
-    <button data-a="contact">Raqamni Telegramdan olish</button>
+    <button class="outline" data-a="contact">📱 Raqamni Telegramdan olish</button>
     <div>Jami: <span class="price">${money(total())}</span></div>
     <button class="main" data-a="order">Buyurtma berish</button></div>`);
 }
 async function orders() {
   const names = {"Yangi": "⏳ Kutilmoqda", "Tasdiqlandi": "✅ Tasdiqlandi, olib ketishingiz mumkin", "Berildi": "📦 Topshirildi", "Bekor qilindi": "❌ Bekor qilindi"};
   const list = await api("/api/orders");
-  screen("orders", list.map(o => `<div class="box"><b>${esc(names[o.holat] || o.holat)}</b><small>${esc(o.raqam)}, ${esc(o.sana)}</small>
+  screen("orders", `<p><small>💬 Bog'lanmoqchi bo'lsangiz, bot chatiga yozing.</small></p>` + list.map(o => `<div class="box"><b>${esc(names[o.holat] || o.holat)}</b><small>${esc(o.raqam)}, ${esc(o.sana)}</small>
     <div style="white-space:pre-line">${esc(o.tovarlar)}</div><span class="price">${money(o.jami)}</span><small>${esc(o.yetkazish)}${o.tolov ? ` · To'lov: ${esc(o.tolov)}` : ""}</small></div>`).join("") || `<p class="empty">Hali buyurtma yo'q</p>`);
 }
 async function refresh() {

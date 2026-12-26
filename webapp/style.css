@@ -26,3 +26,4 @@ textarea{width:100%;resize:vertical;background:var(--bg)}
 .row .top>button{padding:2px 6px;background:none;color:var(--mute)}
 .row .step{gap:4px}.row .step button{width:32px;padding:4px 0}.row .step input{width:52px;padding:4px}.row .step small{display:none}
 .sum{font-weight:800;white-space:nowrap}
+.outline{background:none;border:1.5px solid var(--accent);color:var(--tg-theme-link-color,var(--accent))}
