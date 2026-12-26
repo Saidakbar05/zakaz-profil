@@ -14,7 +14,8 @@ async function api(url, opts = {}) {
 const byId = id => products.find(p => String(p.id) === id);
 const step = p => Number(p.step_qty) || 1;
 const fit = (p, q) => Math.min(999999, Math.max(0, Math.round((Number(q) || 0) / step(p)) * step(p)));
-const group = p => String(p.category).split(":")[0];
+const CATS = {1: "Profil va mahkamlash", 2: "Tayanch oyoqchalar", 3: "Yashirin petlyalar"};
+const group = p => CATS[parseInt(p.category)] || String(p.category).split(":")[0];
 const save = () => { orderId = null; try { localStorage.setItem("cart", JSON.stringify(cart)); } catch {} };
 const img = (p, n) => `style="background-image:url('/img/${encodeURIComponent(p.id)}?n=${n}')"`;
 const pic = p => `<div class="pic" data-a="info" data-id="${esc(p.id)}" ${img(p, 0)}></div>`;
@@ -24,7 +25,7 @@ const gallery = p => p.photos > 1
   : `<div class="pic" ${img(p, 0)}></div>`;
 const price = p => `<div><span class="price">${money(p.price)}</span> <small>/ ${esc(p.unit)}</small></div>`;
 const stepper = id => `<div class="step"><button data-a="qty" data-id="${esc(id)}" data-d="-1">−</button><input type="number" data-id="${esc(id)}" value="${cart[id]}"><button data-a="qty" data-id="${esc(id)}" data-d="1">+</button><small>${esc(byId(id).unit)}</small></div>`;
-const action = p => cart[p.id] ? `<button data-a="cart">✓ Savatda</button>` : `<button class="main" data-a="add" data-id="${esc(p.id)}">Savatga</button>`;
+const action = p => cart[p.id] ? stepper(String(p.id)) : `<button class="main" data-a="add" data-id="${esc(p.id)}">Savatga</button>`;
 
 function screen(name, html) {
   view = name;
@@ -33,6 +34,9 @@ function screen(name, html) {
   document.querySelectorAll("#bar button").forEach(b => b.classList.toggle("on", b.dataset.a === name));
   const n = Object.keys(cart).length;
   $("#count").hidden = !n; $("#count").textContent = n;
+  const total = Object.keys(cart).reduce((t, id) => t + byId(id).price * cart[id], 0);
+  $("#buy").hidden = !n || !["home", "info"].includes(name);
+  $("#buy").textContent = `Buyurtma berish · ${money(total)} →`;
   if (tg.isVersionAtLeast("6.1")) tg.BackButton[name === "home" ? "hide" : "show"]();
 }
 function home() {
@@ -47,7 +51,7 @@ function info(id) {
   const p = byId(id);
   screen("info", `<div class="box">${gallery(p)}<h3>${esc(p.name_short)}</h3>${price(p)}
     <div style="white-space:pre-line">${esc(p.description)}</div><small>${esc(p.pack_info)}</small>
-    ${cart[id] ? stepper(id) : ""}${action(p)}</div>`);
+    ${action(p)}</div>`);
 }
 function basket() {
   const ids = Object.keys(cart);
@@ -73,6 +77,7 @@ function setQty(id, q) {
   const n = fit(byId(id), q);
   if (n) cart[id] = n; else delete cart[id];
   save();
+  if (view === "home") return home();
   if (view === "info") return info(id);
   phone = $("#phone").value;
   basket();

@@ -7,9 +7,9 @@ HEADERS = {
  "Products": "id category name_short description price unit step_qty pack_info status photo_file_id photo_url sotildi",
  "Buyurtmalar": "sana raqam mijoz telefon tovarlar jami holat user_id username items_json admin_id yangilandi admin_xabar",
  "Savdo": "sana raqam product_id tovar miqdor birlik narx summa",
- "Jami": "buyurtmalar_soni jami_tushum",
 }
 NEW, OK, DONE, CANCEL = "Yangi", "Tasdiqlandi", "Berildi", "Bekor qilindi"
+HEAD_ROW = {"Savdo": 4}  # tepadagi 3 qator - jamlama
 lock = threading.RLock()
 _book, _cache = None, (0.0, [])
 
@@ -42,43 +42,76 @@ def sheet(title):
     return book().worksheet(title)
 
 WIDTHS = {
- "Buyurtmalar": {"sana": 140, "raqam": 150, "mijoz": 120, "telefon": 120, "tovarlar": 340, "jami": 110, "holat": 110},
- "Savdo": {"sana": 140, "raqam": 150, "product_id": 80, "tovar": 300, "miqdor": 80, "birlik": 60, "narx": 100, "summa": 120},
- "Jami": {"buyurtmalar_soni": 180, "jami_tushum": 180},
+ "Products": {"id": 50, "category": 220, "name_short": 260, "description": 360, "price": 100, "unit": 60,
+              "step_qty": 70, "pack_info": 150, "status": 90, "sotildi": 90},
+ "Buyurtmalar": {"sana": 140, "raqam": 150, "mijoz": 120, "telefon": 130, "tovarlar": 340, "jami": 110, "holat": 120},
+ "Savdo": {"sana": 140, "raqam": 160, "product_id": 90, "tovar": 260, "miqdor": 100, "birlik": 90, "narx": 110, "summa": 120},
 }
+BLUE, WHITE = {"red": 0.11, "green": 0.21, "blue": 0.37}, {"red": 1, "green": 1, "blue": 1}
+LIGHT = {"red": 0.89, "green": 0.93, "blue": 0.98}
+COLORS = {"Yangi": (1, 0.93, 0.7), "Tasdiqlandi": (0.8, 0.89, 1), "Berildi": (0.83, 0.94, 0.82),
+          "Bekor qilindi": (0.97, 0.82, 0.82)}
+
+def summary(sws, sales):
+    """Savdo tepasidagi jamlama: har bir tovar va umumiy."""
+    items = {}
+    for s in sales:
+        t = items.setdefault(str(s["product_id"]), [s["tovar"], 0, s["birlik"], 0])
+        t[1] += num(s["miqdor"]); t[3] += num(s["summa"])
+    orders_n = len({str(s["raqam"]) for s in sales})
+    table = [["Tovar", "UMUMIY"] + [t[0] for t in items.values()],
+             ["Sotildi", f"{orders_n} ta zakaz"] + [f"{t[1]:g} {t[2]}" for t in items.values()],
+             ["Summa", sum(t[3] for t in items.values())] + [t[3] for t in items.values()]]
+    if len(table[0]) > sws.col_count: sws.add_cols(len(table[0]) - sws.col_count)
+    return {"updateCells": {"rows": [{"values": [_cell(v) for v in r]} for r in table], "fields": "userEnteredValue",
+            "range": {"sheetId": sws.id, "startRowIndex": 0, "endRowIndex": 3}}}
 
 def tidy():
-    """Ko'rinishni tartiblaydi. Hech narsa o'chirilmaydi, keraksizlari faqat yashiriladi."""
+    """Ko'rinishni tartiblaydi, Savdo jamlamasini qayta hisoblaydi."""
     tabs = {w.title: w for w in book().worksheets()}
+    meta = {m["properties"]["sheetId"]: m for m in book().fetch_sheet_metadata()["sheets"]}
     reqs = []
-    def sheet_prop(ws, props, fields):
+    def prop(ws, props, fields):
         reqs.append({"updateSheetProperties": {"properties": {"sheetId": ws.id, **props}, "fields": fields}})
     def column(ws, i, props, fields):
         reqs.append({"updateDimensionProperties": {"properties": props, "fields": fields,
             "range": {"sheetId": ws.id, "dimension": "COLUMNS", "startIndex": i, "endIndex": i + 1}}})
-    def style(ws, area, fmt, fields):
+    def style(ws, fmt, **area):
         reqs.append({"repeatCell": {"range": {"sheetId": ws.id, **area}, "cell": {"userEnteredFormat": fmt},
-                     "fields": f"userEnteredFormat({fields})"}})
+                     "fields": f"userEnteredFormat({','.join(fmt)})"}})
+    head_fmt = {"backgroundColor": BLUE, "horizontalAlignment": "CENTER", "verticalAlignment": "MIDDLE",
+                "wrapStrategy": "WRAP", "textFormat": {"bold": True, "foregroundColor": WHITE}}
+    money = {"numberFormat": {"type": "NUMBER", "pattern": "#,##0"}}
     for title in ("Orders", "Stock_Logs", "Requests"):
-        if title in tabs: sheet_prop(tabs[title], {"hidden": True}, "hidden")
+        if title in tabs: prop(tabs[title], {"hidden": True}, "hidden")
     for title, widths in WIDTHS.items():
-        ws = tabs[title]
-        head = ws.row_values(1)
-        sheet_prop(ws, {"gridProperties": {"frozenRowCount": 1}}, "gridProperties.frozenRowCount")
-        style(ws, {"startRowIndex": 1}, {"verticalAlignment": "TOP", "wrapStrategy": "WRAP"},
-              "verticalAlignment,wrapStrategy")
-        style(ws, {"startRowIndex": 0, "endRowIndex": 1},
-              {"backgroundColor": {"red": 0.11, "green": 0.21, "blue": 0.37}, "horizontalAlignment": "CENTER",
-               "textFormat": {"bold": True, "foregroundColor": {"red": 1, "green": 1, "blue": 1}}},
-              "backgroundColor,horizontalAlignment,textFormat")
+        ws, n = tabs[title], HEAD_ROW.get(title, 1)
+        head = ws.row_values(n)
+        frozen = {"frozenRowCount": n, "frozenColumnCount": 2 if title == "Savdo" else 0}
+        prop(ws, {"gridProperties": frozen}, "gridProperties.frozenRowCount,gridProperties.frozenColumnCount")
+        style(ws, {"verticalAlignment": "MIDDLE", "wrapStrategy": "WRAP"}, startRowIndex=n)
+        style(ws, head_fmt, startRowIndex=n - 1, endRowIndex=n)
         for i, name in enumerate(head):
             if name in widths: column(ws, i, {"pixelSize": widths[name]}, "pixelSize")
-            else: column(ws, i, {"hiddenByUser": True}, "hiddenByUser")
-            if name in ("jami", "narx", "summa", "jami_tushum"):
-                style(ws, {"startRowIndex": 1, "startColumnIndex": i, "endColumnIndex": i + 1},
-                      {"numberFormat": {"type": "NUMBER", "pattern": "#,##0"}}, "numberFormat")
-    head = tabs["Products"].row_values(1)
-    if "stock_qty" in head: column(tabs["Products"], head.index("stock_qty"), {"hiddenByUser": True}, "hiddenByUser")
+            elif title != "Products" or name in ("stock_qty", "photo_file_id", "photo_url"):
+                column(ws, i, {"hiddenByUser": True}, "hiddenByUser")
+            if name in ("price", "jami", "narx", "summa"):
+                style(ws, money, startRowIndex=n, startColumnIndex=i, endColumnIndex=i + 1)
+        if title == "Buyurtmalar":
+            old = len(meta.get(ws.id, {}).get("conditionalFormats", []))
+            reqs += [{"deleteConditionalFormatRule": {"sheetId": ws.id, "index": 0}}] * old
+            k = head.index("holat")
+            for text, (r, g, b) in COLORS.items():
+                reqs.append({"addConditionalFormatRule": {"index": 0, "rule": {
+                    "ranges": [{"sheetId": ws.id, "startRowIndex": 1, "startColumnIndex": k, "endColumnIndex": k + 1}],
+                    "booleanRule": {"condition": {"type": "TEXT_EQ", "values": [{"userEnteredValue": text}]},
+                                    "format": {"backgroundColor": {"red": r, "green": g, "blue": b}}}}}})
+    sws = tabs["Savdo"]
+    reqs.append(summary(sws, rows("Savdo")))
+    style(sws, {"backgroundColor": LIGHT, "horizontalAlignment": "CENTER", "verticalAlignment": "MIDDLE",
+                "wrapStrategy": "WRAP", "textFormat": {"bold": True}}, startRowIndex=0, endRowIndex=3)
+    style(sws, money, startRowIndex=2, endRowIndex=3, startColumnIndex=1)
+    if "Jami" in tabs: reqs.append({"deleteSheet": {"sheetId": tabs["Jami"].id}})
     book().batch_update({"requests": reqs})
 
 def init():
@@ -88,30 +121,36 @@ def init():
         for title, cols in HEADERS.items():
             if title not in names:
                 ws = book().add_worksheet(title, 1000, 25)
-                ws.append_row(cols.split())
+                n = HEAD_ROW.get(title, 1)
+                ws.update(range_name=f"A{n}", values=[cols.split()])
                 ws.freeze(rows=1)
                 ws.format("1:1", {"textFormat": {"bold": True}})
                 if title == "Buyurtmalar":
                     ws.format("E:E", {"wrapStrategy": "WRAP"})
                 continue
             ws = sheet(title)
-            head = ws.row_values(1)
+            n = HEAD_ROW.get(title, 1)
+            if title == "Savdo" and ws.row_values(1)[:1] == ["sana"]:  # eski ko'rinish: tepaga 3 qator
+                book().batch_update({"requests": [{"insertDimension": {"range": {"sheetId": ws.id,
+                    "dimension": "ROWS", "startIndex": 0, "endIndex": 3}}}]})
+            head = ws.row_values(n)
             miss = [c for c in cols.split() if c not in head]
             if miss:
                 extra = len(head) + len(miss) - ws.col_count
                 if extra > 0: ws.add_cols(extra)
-                ws.update(range_name=gspread.utils.rowcol_to_a1(1, len(head) + 1), values=[miss])
+                ws.update(range_name=gspread.utils.rowcol_to_a1(n, len(head) + 1), values=[miss])
     retry(f)
     retry(tidy)
 
 def rows(title):
     """Sarlavhasi bo'sh ustunlar xalaqit bermaydi."""
     data = sheet(title).get_all_values(value_render_option="UNFORMATTED_VALUE")
-    if not data: return []
-    return [{h: v for h, v in zip(data[0], r) if h} for r in data[1:]]
+    n = HEAD_ROW.get(title, 1)
+    if len(data) < n: return []
+    return [{h: v for h, v in zip(data[n - 1], r) if h} for r in data[n:] if any(v != "" for v in r)]
 
 def header(title):
-    return sheet(title).row_values(1)
+    return sheet(title).row_values(HEAD_ROW.get(title, 1))
 
 def products(fresh=False):
     global _cache
@@ -147,7 +186,7 @@ def change(oid, allowed, status, admin_id):
         ows, head = sheet("Buyurtmalar"), header("Buyurtmalar")
         reqs = [_update(ows, i + 1, head.index(k), v) for k, v in upd.items()]
         if status == DONE:
-            pws, sws, jws = sheet("Products"), sheet("Savdo"), sheet("Jami")
+            pws, sws = sheet("Products"), sheet("Savdo")
             prods, sales = rows("Products"), rows("Savdo")
             col = header("Products").index("sotildi")
             new = []
@@ -162,11 +201,7 @@ def change(oid, allowed, status, admin_id):
             shead = header("Savdo")
             reqs.append({"appendCells": {"sheetId": sws.id, "fields": "userEnteredValue",
                          "rows": [{"values": [_cell(r.get(h, "")) for h in shead]} for r in new]}})
-            every = sales + new
-            jami = {"buyurtmalar_soni": len({str(s["raqam"]) for s in every if s["raqam"] != ""}),
-                    "jami_tushum": sum(num(s["summa"]) for s in every)}
-            jhead = header("Jami")
-            reqs += [_update(jws, 1, jhead.index(k), v) for k, v in jami.items()]
+            reqs.append(summary(sws, sales + new))
         book().batch_update({"requests": reqs})
         return order | upd, ""
     return retry(f)

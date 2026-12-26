@@ -1,5 +1,5 @@
 :root{--bg:var(--tg-theme-bg-color,#f4f5f7);--card:var(--tg-theme-secondary-bg-color,#fff);--ink:var(--tg-theme-text-color,#14181d);--mute:var(--tg-theme-hint-color,#7b848e);--accent:#0f6e8c}
-*{box-sizing:border-box}body{margin:0;padding:0 14px calc(90px + env(safe-area-inset-bottom));background:var(--bg);color:var(--ink);font:15px/1.4 system-ui,sans-serif}
+*{box-sizing:border-box}body{margin:0;padding:0 14px calc(150px + env(safe-area-inset-bottom));background:var(--bg);color:var(--ink);font:15px/1.4 system-ui,sans-serif}
 header{padding:16px 0 10px}.logo{font-size:22px;font-weight:800;letter-spacing:2px}.logo span{color:var(--accent);font-weight:300;margin-left:6px}
 input,button{font:inherit;color:inherit;border:0;border-radius:12px;padding:12px;background:var(--card)}
 input{width:100%}button{cursor:pointer;font-weight:600}button:active{transform:scale(.97)}button:disabled{opacity:.5}
@@ -16,3 +16,5 @@ input{width:100%}button{cursor:pointer;font-weight:600}button:active{transform:s
 #bar button{flex:1;font-size:13px;color:var(--mute)}#bar .on{color:var(--accent)}
 i{font-style:normal;background:var(--accent);color:#fff;border-radius:99px;padding:1px 7px}
 .empty{text-align:center;color:var(--mute);padding:40px 0}[hidden]{display:none!important}
+#buy{position:fixed;left:14px;right:14px;width:auto;bottom:calc(66px + env(safe-area-inset-bottom));padding:15px;box-shadow:0 6px 20px #0004}
+.card .step{justify-content:space-between;gap:4px}.card .step button{width:38px;flex:none;padding:8px 0}.card .step input{width:100%;min-width:0;padding:8px 2px}.card .step small{display:none}
