@@ -16,7 +16,8 @@ def current_user(x_init_data: str = Header("")):
 def create_order(oid, user, cart, phone, mode="pickup", address=""):
     """Narx faqat jadvaldan olinadi."""
     def f():
-        old = next((o for o in sheets.rows("Buyurtmalar") if str(o["raqam"]) == oid), None)
+        orders = sheets.rows("Buyurtmalar")
+        old = next((o for o in orders if oid in (str(o.get("kalit", "")), str(o["raqam"]))), None)
         if old:
             if str(old["user_id"]) != str(user["id"]): raise HTTPException(409, "Raqam band")
             return old
@@ -35,7 +36,9 @@ def create_order(oid, user, cart, phone, mode="pickup", address=""):
                           "price": price, "sum": round(price * qty)})
         if not items: raise HTTPException(400, "Savat bo'sh")
         lines = "\n".join(f"• {i['name']}: {i['qty']:g} {i['unit']} = {format(i['sum'], ',').replace(',', ' ')}" for i in items)
-        order = {"sana": sheets.now(), "raqam": oid, "mijoz": user.get("first_name", ""), "telefon": phone,
+        used = [str(o["raqam"]) for o in orders + sheets.rows("Savdo")]
+        number = max([int(x[2:]) for x in used if x.startswith("M-") and x[2:].isdigit()], default=100) + 1
+        order = {"sana": sheets.now(), "raqam": f"M-{number}", "kalit": oid, "mijoz": user.get("first_name", ""), "telefon": phone,
                  "tovarlar": lines, "jami": sum(i["sum"] for i in items), "holat": sheets.NEW,
                  "yetkazish": "Yetkaziladi" if delivery else "Olib ketadi",
                  "manzil": address.strip() if delivery else "",
