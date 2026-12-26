@@ -8,7 +8,7 @@ HEADERS = {
  "Buyurtmalar": "sana raqam mijoz telefon tovarlar jami holat user_id username items_json admin_id yangilandi admin_xabar yetkazish manzil tolov kalit mijoz_msg admin_msg chek",
  "Savdo": "sana raqam product_id tovar miqdor birlik narx summa",
 }
-NEW, OK, DONE, CANCEL = "Yangi", "Tasdiqlandi", "Berildi", "Bekor qilindi"
+NEW, OK, ROAD, DONE, CANCEL = "Yangi", "Tasdiqlandi", "Yo'lda", "Berildi", "Bekor qilindi"
 HEAD_ROW = {"Savdo": 4}  # tepadagi 3 qator - jamlama
 lock = threading.RLock()
 _book, _cache = None, (0.0, [])
@@ -50,7 +50,7 @@ WIDTHS = {
 }
 BLUE, WHITE = {"red": 0.11, "green": 0.21, "blue": 0.37}, {"red": 1, "green": 1, "blue": 1}
 LIGHT = {"red": 0.89, "green": 0.93, "blue": 0.98}
-COLORS = {"Yangi": (1, 0.93, 0.7), "Tasdiqlandi": (0.8, 0.89, 1), "Berildi": (0.83, 0.94, 0.82),
+COLORS = {"Yangi": (1, 0.93, 0.7), "Tasdiqlandi": (0.8, 0.89, 1), "Berildi": (0.83, 0.94, 0.82), "Yo'lda": (0.91, 0.84, 0.97),
           "Bekor qilindi": (0.97, 0.82, 0.82)}
 
 def summary(sws, sales):

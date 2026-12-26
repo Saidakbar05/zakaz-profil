@@ -53,7 +53,7 @@ def me(user=Depends(current_user)):
 
 @app.get("/api/orders")
 def my_orders(user=Depends(current_user)):
-    hide = lambda o: {**o, "tolov": "Tekshirilmoqda"} if o["tolov"] in ("To'landi", "Chek yuborildi") and o["holat"] != "Berildi" else o
+    hide = lambda o: {**o, "tolov": "Tekshirilmoqda"} if o["tolov"] in ("To'landi", "Chek yuborildi") and o["holat"] == "Tasdiqlandi" else o
     return [{k: hide(o)[k] for k in ("raqam", "sana", "tovarlar", "jami", "holat", "yetkazish", "tolov")} for o in mine(user)[::-1][:30]]
 
 @app.post("/api/orders")

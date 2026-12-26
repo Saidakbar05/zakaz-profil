@@ -64,7 +64,7 @@ function basket() {
 function checkout() {
   if (!Object.keys(cart).length) return basket();
   screen("checkout", `<div class="box">
-    <div class="seg">${[["pickup", "O'zim olib ketaman"], ["delivery", "Yetkazib berish"]].map(([k, t]) =>
+    <div class="seg">${[["pickup", "Do'kondan olaman"], ["delivery", "Yetkazib berish"]].map(([k, t]) =>
       `<button data-a="mode" data-id="${k}" class="${mode === k ? "on" : ""}">${t}</button>`).join("")}</div>
     ${mode === "delivery" ? `<textarea id="addr" rows="3" maxlength="300" placeholder="Manzil va mo'ljal">${esc(address)}</textarea>
     <small>Yetkazish narxi operator bilan kelishiladi.</small>` : ""}
@@ -74,10 +74,10 @@ function checkout() {
     <button class="main" data-a="order">Buyurtma berish</button></div>`);
 }
 async function orders() {
-  const names = {"Yangi": "⏳ Kutilmoqda", "Tasdiqlandi": "✅ Tasdiqlandi, olib ketishingiz mumkin", "Berildi": "📦 Topshirildi", "Bekor qilindi": "❌ Bekor qilindi"};
+  const names = {"Yangi": "⏳ Kutilmoqda", "Tasdiqlandi": "✅ Tasdiqlandi, olib ketishingiz mumkin", "Yo'lda": "🚕 Yo'lda", "Berildi": "✅ Yakunlandi", "Bekor qilindi": "❌ Bekor qilindi"};
   const list = await api("/api/orders");
   screen("orders", `<p><small>💬 Bog'lanmoqchi bo'lsangiz, bot chatiga yozing.</small></p>` + list.map(o => `<div class="box"><b>${esc(names[o.holat] || o.holat)}</b><small>${esc(o.raqam)}, ${esc(o.sana)}</small>
-    <div style="white-space:pre-line">${esc(o.tovarlar)}</div><span class="price">${money(o.jami)}</span><small>${esc(o.yetkazish)}${o.tolov ? ` · To'lov: ${esc(o.tolov)}` : ""}</small></div>`).join("") || `<p class="empty">Hali buyurtma yo'q</p>`);
+    <div style="white-space:pre-line">${esc(o.tovarlar)}</div><span class="price">${money(o.jami)}</span><small>${o.yetkazish === "Yetkaziladi" ? "Yetkazib berish" : "Do'kondan olasiz"}${o.tolov ? ` · To'lov: ${esc(o.tolov)}` : ""}</small></div>`).join("") || `<p class="empty">Hali buyurtma yo'q</p>`);
 }
 async function refresh() {
   products = await api("/api/products");
@@ -116,7 +116,7 @@ const actions = {
     await api("/api/orders", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({order_id: orderId, cart, phone, mode, address})});
     cart = {}; save();
     await orders();
-    tg.showAlert("Buyurtma adminga yuborildi");
+    tg.showAlert("Buyurtmangiz qabul qilindi. Tafsilotlar bot chatida.");
   },
 };
 document.addEventListener("click", async e => {
