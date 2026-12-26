@@ -13,6 +13,12 @@ logging.basicConfig(level=logging.INFO)
 WEB = Path(__file__).parent.parent / "webapp"
 CACHE = Path("cache"); CACHE.mkdir(exist_ok=True)
 
+background = set()
+
+async def notify():
+    try: await tg.notify_pending()
+    except Exception: logging.exception("Adminga yuborilmadi")
+
 async def watcher():
     while True:
         try: await tg.notify_pending()  # adminga yetmagan zakazlarni qayta yuboradi
@@ -59,8 +65,8 @@ def my_orders(user=Depends(current_user)):
 @app.post("/api/orders")
 async def new_order(n: NewOrder, user=Depends(current_user)):
     await asyncio.to_thread(create_order, n.order_id, user, n.cart, n.phone, n.mode, n.address)
-    try: await tg.notify_pending()
-    except Exception: logging.exception("Adminga yuborilmadi: %s", n.order_id)
+    task = asyncio.create_task(notify())  # mijoz botdagi xabarlarni kutib turmaydi
+    background.add(task); task.add_done_callback(background.discard)
     return {}
 
 @app.get("/img/{product_id}")

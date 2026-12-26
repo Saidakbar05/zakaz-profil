@@ -7,9 +7,10 @@ try { cart = JSON.parse(localStorage.getItem("cart")) || {}; } catch {}
 
 let toastTimer;
 function toast(text) {
-  const t = $("#toast");
+  let t = $("#toast");
+  if (!t) { t = document.body.appendChild(document.createElement("div")); t.id = "toast"; }
   t.textContent = text; t.hidden = false;
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.hidden = true, 4000);
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.hidden = true, 5000);
 }
 async function api(url, opts = {}) {
   const r = await fetch(url, {...opts, headers: {...opts.headers, "X-Init-Data": tg.initData}});
@@ -74,7 +75,7 @@ function checkout() {
       `<button data-a="mode" data-id="${k}" class="${mode === k ? "on" : ""}">${t}</button>`).join("")}</div>
     ${mode === "delivery" ? `<textarea id="addr" rows="3" maxlength="300" placeholder="Manzil va mo'ljal">${esc(address)}</textarea>
     <small>Taksi haqini haydovchiga o'zingiz to'laysiz. Narxini botda yuboramiz.</small>` : ""}
-    <input id="phone" type="tel" placeholder="Telefon raqamingiz" value="${esc(phone)}">
+    <input id="phone" type="tel" placeholder="Telefon raqamingiz (majburiy)" required value="${esc(phone)}">
     <button class="outline" data-a="contact">📞 Raqamni Telegramdan olish</button>
     <div>Jami: <span class="price">${money(total())}</span></div>
     <button class="main" data-a="order">Buyurtma berish</button></div>`);
@@ -115,14 +116,15 @@ const actions = {
   }),
   order: async () => {
     phone = $("#phone").value.trim();
-    if (!phone) throw Error("Telefon raqamini kiriting");
+    if (phone.replace(/\D/g, "").length < 9) { $("#phone").focus(); throw Error("Telefon raqamingizni yozing (majburiy)"); }
     if (mode === "delivery" && address.trim().length < 5) throw Error("Manzilni to'liq yozing");
     const hex = [...crypto.getRandomValues(new Uint8Array(3))].map(b => b.toString(16).padStart(2, "0")).join("").toUpperCase();
     orderId ||= `MX-${new Date(Date.now() + 5 * 36e5).toISOString().slice(2, 10).replaceAll("-", "")}-${hex}`;
+    toast("⏳ Buyurtma yuborilmoqda...");
     await api("/api/orders", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({order_id: orderId, cart, phone, mode, address})});
     cart = {}; save();
+    toast("✅ Buyurtma jo'natildi. Qolgan ma'lumotlar bot chatida.");
     await orders();
-    toast("Buyurtmangiz qabul qilindi. Tafsilotlar bot chatida.");
   },
 };
 document.addEventListener("click", async e => {

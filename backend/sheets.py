@@ -38,8 +38,12 @@ def book():
         _book = gc.open_by_key(config.SHEET_ID)
     return _book
 
+_tabs = {}
+
 def sheet(title):
-    return book().worksheet(title)
+    if title not in _tabs:  # har safar Google'dan qidirmaslik uchun
+        _tabs[title] = book().worksheet(title)
+    return _tabs[title]
 
 WIDTHS = {
  "Products": {"id": 50, "category": 220, "name_short": 260, "description": 360, "price": 100, "unit": 60,
@@ -142,6 +146,7 @@ def init():
                 ws.update(range_name=gspread.utils.rowcol_to_a1(n, len(head) + 1), values=[miss])
     retry(f)
     retry(tidy)
+    _tabs.clear()
 
 def rows(title):
     """Sarlavhasi bo'sh ustunlar xalaqit bermaydi."""

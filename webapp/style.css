@@ -27,3 +27,4 @@ textarea{width:100%;resize:vertical;background:var(--bg)}
 .row .step{gap:4px}.row .step button{width:32px;padding:4px 0}.row .step input{width:52px;padding:4px}.row .step small{display:none}
 .sum{font-weight:800;white-space:nowrap}
 .outline{background:none;border:1.5px solid var(--accent);color:var(--tg-theme-link-color,var(--accent))}
+#toast{position:fixed;z-index:20;left:14px;right:14px;top:calc(14px + env(safe-area-inset-top));padding:16px;border-radius:14px;background:#16a34a;color:#fff;font-weight:700;text-align:center;box-shadow:0 8px 28px #0008}
