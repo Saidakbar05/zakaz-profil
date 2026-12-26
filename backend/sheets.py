@@ -5,7 +5,7 @@ from . import config
 
 HEADERS = {
  "Products": "id category name_short description price unit step_qty pack_info status photo_file_id photo_url sotildi",
- "Buyurtmalar": "sana raqam mijoz telefon tovarlar jami holat user_id username items_json admin_id yangilandi admin_xabar yetkazish manzil tolov kalit",
+ "Buyurtmalar": "sana raqam mijoz telefon tovarlar jami holat user_id username items_json admin_id yangilandi admin_xabar yetkazish manzil tolov kalit mijoz_msg admin_msg chek",
  "Savdo": "sana raqam product_id tovar miqdor birlik narx summa",
 }
 NEW, OK, DONE, CANCEL = "Yangi", "Tasdiqlandi", "Berildi", "Bekor qilindi"
@@ -208,11 +208,12 @@ def change(oid, allowed, status, admin_id, extra=None, check=None):
         return order | upd, ""
     return retry(f)
 
-def mark_sent(oid):
+def update(oid, values):
     def f():
         for i, o in enumerate(rows("Buyurtmalar")):
             if str(o["raqam"]) == oid:
-                sheet("Buyurtmalar").update_cell(i + 2, header("Buyurtmalar").index("admin_xabar") + 1, 1)
+                ws, head = sheet("Buyurtmalar"), header("Buyurtmalar")
+                book().batch_update({"requests": [_update(ws, i + 1, head.index(k), v) for k, v in values.items()]})
                 return
     retry(f)
 

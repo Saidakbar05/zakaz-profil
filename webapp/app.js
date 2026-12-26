@@ -69,7 +69,7 @@ function checkout() {
     ${mode === "delivery" ? `<textarea id="addr" rows="3" maxlength="300" placeholder="Manzil va mo'ljal">${esc(address)}</textarea>
     <small>Yetkazish narxi operator bilan kelishiladi.</small>` : ""}
     <input id="phone" type="tel" placeholder="Telefon raqamingiz" value="${esc(phone)}">
-    <button class="outline" data-a="contact">📱 Raqamni Telegramdan olish</button>
+    <button class="outline" data-a="contact">📞 Raqamni Telegramdan olish</button>
     <div>Jami: <span class="price">${money(total())}</span></div>
     <button class="main" data-a="order">Buyurtma berish</button></div>`);
 }
