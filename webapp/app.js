@@ -5,6 +5,12 @@ const money = v => Number(v).toLocaleString("ru-RU") + " so'm";
 let products = [], cart = {}, cat = "", view = "home", phone = "", mode = "pickup", address = "", orderId;
 try { cart = JSON.parse(localStorage.getItem("cart")) || {}; } catch {}
 
+let toastTimer;
+function toast(text) {
+  const t = $("#toast");
+  t.textContent = text; t.hidden = false;
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.hidden = true, 4000);
+}
 async function api(url, opts = {}) {
   const r = await fetch(url, {...opts, headers: {...opts.headers, "X-Init-Data": tg.initData}});
   const data = await r.json().catch(() => ({}));
@@ -64,20 +70,20 @@ function basket() {
 function checkout() {
   if (!Object.keys(cart).length) return basket();
   screen("checkout", `<div class="box">
-    <div class="seg">${[["pickup", "Do'kondan olaman"], ["delivery", "Yetkazib berish"]].map(([k, t]) =>
+    <div class="seg">${[["pickup", "O'zim olib ketaman"], ["delivery", "Taksida yuborish"]].map(([k, t]) =>
       `<button data-a="mode" data-id="${k}" class="${mode === k ? "on" : ""}">${t}</button>`).join("")}</div>
     ${mode === "delivery" ? `<textarea id="addr" rows="3" maxlength="300" placeholder="Manzil va mo'ljal">${esc(address)}</textarea>
-    <small>Yetkazish narxi operator bilan kelishiladi.</small>` : ""}
+    <small>Taksi narxi operator bilan kelishiladi.</small>` : ""}
     <input id="phone" type="tel" placeholder="Telefon raqamingiz" value="${esc(phone)}">
     <button class="outline" data-a="contact">📞 Raqamni Telegramdan olish</button>
     <div>Jami: <span class="price">${money(total())}</span></div>
     <button class="main" data-a="order">Buyurtma berish</button></div>`);
 }
 async function orders() {
-  const names = {"Yangi": "⏳ Kutilmoqda", "Tasdiqlandi": "✅ Tasdiqlandi, olib ketishingiz mumkin", "Yo'lda": "🚕 Yo'lda", "Berildi": "✅ Yakunlandi", "Bekor qilindi": "❌ Bekor qilindi"};
+  const names = {"Yangi": "⏳ Kutilmoqda", "Tasdiqlandi": "✅ Tasdiqlandi", "Yo'lda": "🚕 Yo'lda", "Berildi": "✅ Yakunlandi", "Bekor qilindi": "❌ Bekor qilindi"};
   const list = await api("/api/orders");
   screen("orders", `<p><small>💬 Bog'lanmoqchi bo'lsangiz, bot chatiga yozing.</small></p>` + list.map(o => `<div class="box"><b>${esc(names[o.holat] || o.holat)}</b><small>${esc(o.raqam)}, ${esc(o.sana)}</small>
-    <div style="white-space:pre-line">${esc(o.tovarlar)}</div><span class="price">${money(o.jami)}</span><small>${o.yetkazish === "Yetkaziladi" ? "Yetkazib berish" : "Do'kondan olasiz"}${o.tolov ? ` · To'lov: ${esc(o.tolov)}` : ""}</small></div>`).join("") || `<p class="empty">Hali buyurtma yo'q</p>`);
+    <div style="white-space:pre-line">${esc(o.tovarlar)}</div><span class="price">${money(o.jami)}</span><small>${o.yetkazish === "Yetkaziladi" ? "Taksida yuboriladi" : "O'zim olib ketaman"}${o.tolov ? ` · To'lov: ${esc(o.tolov)}` : ""}</small></div>`).join("") || `<p class="empty">Hali buyurtma yo'q</p>`);
 }
 async function refresh() {
   products = await api("/api/products");
@@ -116,14 +122,14 @@ const actions = {
     await api("/api/orders", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({order_id: orderId, cart, phone, mode, address})});
     cart = {}; save();
     await orders();
-    tg.showAlert("Buyurtmangiz qabul qilindi. Tafsilotlar bot chatida.");
+    toast("Buyurtmangiz qabul qilindi. Tafsilotlar bot chatida.");
   },
 };
 document.addEventListener("click", async e => {
   const b = e.target.closest("[data-a]");
   if (!b) return;
   try { b.disabled = true; await actions[b.dataset.a](b.dataset.id, Number(b.dataset.d)); }
-  catch (err) { tg.showAlert(err.message); }
+  catch (err) { toast(err.message); }
   b.disabled = false;
 });
 document.addEventListener("change", e => { if (e.target.type === "number") setQty(e.target.dataset.id, e.target.value); });

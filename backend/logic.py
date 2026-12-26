@@ -40,7 +40,7 @@ def create_order(oid, user, cart, phone, mode="pickup", address=""):
         number = max([int(x[2:]) for x in used if x.startswith("M-") and x[2:].isdigit()], default=100) + 1
         order = {"sana": sheets.now(), "raqam": f"M-{number}", "kalit": oid, "mijoz": user.get("first_name", ""), "telefon": phone,
                  "tovarlar": lines, "jami": sum(i["sum"] for i in items), "holat": sheets.NEW,
-                 "yetkazish": "Yetkaziladi" if delivery else "Olib ketadi",
+                 "yetkazish": "Yetkaziladi" if delivery else "O'zi oladi",
                  "manzil": address.strip() if delivery else "",
                  "user_id": user["id"], "username": user.get("username", ""),
                  "items_json": json.dumps(items, ensure_ascii=False)}

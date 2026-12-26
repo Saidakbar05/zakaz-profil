@@ -33,8 +33,8 @@ def items_text(o):
 def order_text(o, note=""):
     """Adminning bitta kartasi."""
     e = lambda k: escape(str(o.get(k, "")))
-    where = (f"🚚 <b>YETKAZIB BERISH</b>\n📍 {e('manzil')}" if o.get("yetkazish") == "Yetkaziladi"
-             else "🏬 <b>MIJOZ O'ZI OLIB KETADI</b>")
+    where = (f"🚕 <b>TAKSIDA YUBORISH</b>\n📍 {e('manzil')}" if o.get("yetkazish") == "Yetkaziladi"
+             else "📞 <b>O'ZI OLIB KETADI</b>")
     pay = f"\nTo'lov: <b>{PAY_TEXT.get(o['tolov'], e('tolov'))}</b>" if o.get("tolov") else ""
     user = f", @{e('username')}" if o.get("username") else ""
     if o["holat"] == sheets.CANCEL and o.get("tolov") == PAID: note = "❗️ To'langan edi, pulni qaytaring."
@@ -48,7 +48,7 @@ def client_text(o, note=""):
     title = {sheets.NEW: "Buyurtmangiz qabul qilindi ✅", sheets.OK: "Buyurtmangiz tasdiqlandi ✅", sheets.ROAD: "Buyurtmangiz yo'lda 🚕",
              sheets.DONE: "Buyurtma yakunlandi ✅", sheets.CANCEL: "Buyurtma bekor qilindi ❌"}[state]
     parts = [f"<b>{title}</b>\n<code>{o['raqam']}</code>", items_text(o),
-             f"<b>Jami: {money(o['jami'])} so'm</b>\n{'🚚 Yetkazib beramiz' if delivery else '🏬 Do‘kondan o‘zingiz olasiz'}"]
+             f"<b>Jami: {money(o['jami'])} so'm</b>\n{'🚕 Taksida yuboramiz' if delivery else '📞 Tayyor bo‘lgach siz bilan bog‘lanamiz'}"]
     if state == sheets.OK:
         if o.get("tolov") in ("Chek yuborildi", PAID):
             parts.append("🧾 Chekingiz qabul qilindi.")
@@ -57,8 +57,8 @@ def client_text(o, note=""):
             if number:
                 parts.append(f"💳 Karta: <code>{escape(number)}</code>\n{escape(config.env('CARD_OWNER', ''))}\n"
                              "To'lagach, <b>chek skrinshotini shu yerga yuboring</b>.")
-            parts.append("Buyurtma to'lovdan keyin jo'natiladi. Yetkazib berish haqi haydovchiga alohida to'lanadi." if delivery
-                         else "To'lovni do'konda qilsangiz ham bo'ladi.")
+            if delivery:
+                parts.append("Buyurtma to'lovdan keyin jo'natiladi. Taksi haqi haydovchiga alohida to'lanadi.")
     if state == sheets.ROAD: parts.append("Buyurtma qo'lingizga yetgach, pastdagi tugmani bosing.")
     if state == sheets.DONE: parts.append("Xaridingiz uchun rahmat!")
     if note: parts.append(note)
@@ -108,9 +108,16 @@ async def drop(chat, msg_id):
         except Exception: pass
 
 async def show_client(o, note=""):
+    """Chek bo'lsa, chek rasmi va ma'lumot mijozda ham bitta xabarda."""
+    text = client_text(o, note)
+    kind, _, file_id = str(o.get("chek", "")).partition(":")
+    kw = {"parse_mode": "HTML", "reply_markup": client_buttons(o)}
     try:
-        msg = await bot.send_message(o["user_id"], client_text(o, note), parse_mode="HTML",
-                                     reply_markup=client_buttons(o))
+        if file_id and len(re.sub("<[^>]+>", "", text)) <= 1000:
+            send = bot.send_document if kind == "d" else bot.send_photo
+            msg = await send(o["user_id"], file_id, caption=text, **kw)
+        else:
+            msg = await bot.send_message(o["user_id"], text, **kw)
     except Exception:
         return False  # mijoz botni bloklagan
     await drop(o["user_id"], o.get("mijoz_msg"))
@@ -303,7 +310,9 @@ async def from_client(m: Message):
                                            lambda x: "paid" if x.get("tolov") == PAID else None)
         if order:
             await show_admin(order, "🧾 <b>Chek keldi</b>")
-            await show_client(order)
+            if await show_client(order):
+                try: await m.delete()  # chek kartaning ichida turibdi
+                except Exception: pass
         return
     order = (active or mine or [None])[-1]
     head = f"💬 {m.from_user.first_name}" + (f", {order['raqam']}" if order else ", buyurtmasiz") + f"\nID: {m.from_user.id}"
