@@ -1,8 +1,8 @@
 import asyncio, hashlib, io, logging
 from contextlib import asynccontextmanager
 from pathlib import Path
-from fastapi import Depends, FastAPI
-from fastapi.responses import FileResponse, Response
+from fastapi import Depends, FastAPI, Query
+from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from bot import bot as tg
@@ -68,6 +68,14 @@ async def new_order(n: NewOrder, user=Depends(current_user)):
     task = asyncio.create_task(notify())  # mijoz botdagi xabarlarni kutib turmaydi
     background.add(task); task.add_done_callback(background.discard)
     return {}
+
+@app.get("/call", response_class=HTMLResponse)
+def call(p: str = Query(pattern=r"^\d{9,15}$")):
+    """Telegram tugmasi tel: havolasini ochmaydi, shu sahifa orqali qo'ng'iroq qilinadi."""
+    return (f'<!doctype html><meta name="viewport" content="width=device-width">'
+            f'<body style="font:24px sans-serif;text-align:center;padding:60px 20px">'
+            f'<a href="tel:+{p}" style="display:block;padding:24px;background:#16a34a;color:#fff;border-radius:16px;'
+            f'text-decoration:none">📞 +{p}</a><script>location.href="tel:+{p}"</script>')
 
 @app.get("/img/{product_id}")
 async def image(product_id: str, n: int = 0):
