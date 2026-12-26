@@ -73,7 +73,7 @@ function checkout() {
     <div class="seg">${[["pickup", "O'zim olib ketaman"], ["delivery", "Taksida yuborish"]].map(([k, t]) =>
       `<button data-a="mode" data-id="${k}" class="${mode === k ? "on" : ""}">${t}</button>`).join("")}</div>
     ${mode === "delivery" ? `<textarea id="addr" rows="3" maxlength="300" placeholder="Manzil va mo'ljal">${esc(address)}</textarea>
-    <small>Taksi narxi operator bilan kelishiladi.</small>` : ""}
+    <small>Taksi haqini haydovchiga o'zingiz to'laysiz. Narxini botda yuboramiz.</small>` : ""}
     <input id="phone" type="tel" placeholder="Telefon raqamingiz" value="${esc(phone)}">
     <button class="outline" data-a="contact">📞 Raqamni Telegramdan olish</button>
     <div>Jami: <span class="price">${money(total())}</span></div>
