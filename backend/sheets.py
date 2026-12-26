@@ -43,7 +43,7 @@ def sheet(title):
 
 WIDTHS = {
  "Products": {"id": 50, "category": 220, "name_short": 260, "description": 360, "price": 100, "unit": 60,
-              "step_qty": 70, "pack_info": 150, "status": 90, "sotildi": 90},
+              "step_qty": 70, "pack_info": 150, "status": 90, "sotildi": 90, "photo_file_id": 220, "photo_url": 160},
  "Buyurtmalar": {"sana": 140, "raqam": 150, "mijoz": 120, "telefon": 130, "tovarlar": 340, "jami": 110, "holat": 120},
  "Savdo": {"sana": 140, "raqam": 160, "product_id": 90, "tovar": 260, "miqdor": 100, "birlik": 90, "narx": 110, "summa": 120},
 }
@@ -92,8 +92,8 @@ def tidy():
         style(ws, {"verticalAlignment": "MIDDLE", "wrapStrategy": "WRAP"}, startRowIndex=n)
         style(ws, head_fmt, startRowIndex=n - 1, endRowIndex=n)
         for i, name in enumerate(head):
-            if name in widths: column(ws, i, {"pixelSize": widths[name]}, "pixelSize")
-            elif title != "Products" or name in ("stock_qty", "photo_file_id", "photo_url"):
+            if name in widths: column(ws, i, {"pixelSize": widths[name], "hiddenByUser": False}, "pixelSize,hiddenByUser")
+            elif title != "Products" or name == "stock_qty":
                 column(ws, i, {"hiddenByUser": True}, "hiddenByUser")
             if name in ("price", "jami", "narx", "summa"):
                 style(ws, money, startRowIndex=n, startColumnIndex=i, endColumnIndex=i + 1)

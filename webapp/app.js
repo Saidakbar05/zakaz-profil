@@ -14,7 +14,7 @@ async function api(url, opts = {}) {
 const byId = id => products.find(p => String(p.id) === id);
 const step = p => Number(p.step_qty) || 1;
 const fit = (p, q) => Math.min(999999, Math.max(0, Math.round((Number(q) || 0) / step(p)) * step(p)));
-const CATS = {1: "Profil va mahkamlash", 2: "Tayanch oyoqchalar", 3: "Yashirin petlyalar"};
+const CATS = {1: "Mahkamlash vositalari", 2: "Tayanch oyoqchalar", 3: "Yashirin petlyalar"};
 const group = p => CATS[parseInt(p.category)] || String(p.category).split(":")[0];
 const save = () => { orderId = null; try { localStorage.setItem("cart", JSON.stringify(cart)); } catch {} };
 const img = (p, n) => `style="background-image:url('/img/${encodeURIComponent(p.id)}?n=${n}')"`;
