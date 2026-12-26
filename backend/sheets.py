@@ -5,7 +5,7 @@ from . import config
 
 HEADERS = {
  "Products": "id category name_short description price unit step_qty pack_info status photo_file_id photo_url sotildi",
- "Buyurtmalar": "sana raqam mijoz telefon tovarlar jami holat user_id username items_json admin_id yangilandi admin_xabar",
+ "Buyurtmalar": "sana raqam mijoz telefon tovarlar jami holat user_id username items_json admin_id yangilandi admin_xabar yetkazish manzil tolov",
  "Savdo": "sana raqam product_id tovar miqdor birlik narx summa",
 }
 NEW, OK, DONE, CANCEL = "Yangi", "Tasdiqlandi", "Berildi", "Bekor qilindi"
@@ -44,7 +44,8 @@ def sheet(title):
 WIDTHS = {
  "Products": {"id": 50, "category": 220, "name_short": 260, "description": 360, "price": 100, "unit": 60,
               "step_qty": 70, "pack_info": 150, "status": 90, "sotildi": 90, "photo_file_id": 220, "photo_url": 160},
- "Buyurtmalar": {"sana": 140, "raqam": 150, "mijoz": 120, "telefon": 130, "tovarlar": 340, "jami": 110, "holat": 120},
+ "Buyurtmalar": {"sana": 140, "raqam": 150, "mijoz": 120, "telefon": 130, "tovarlar": 340, "jami": 110, "holat": 120,
+                    "yetkazish": 120, "manzil": 260, "tolov": 130},
  "Savdo": {"sana": 140, "raqam": 160, "product_id": 90, "tovar": 260, "miqdor": 100, "birlik": 90, "narx": 110, "summa": 120},
 }
 BLUE, WHITE = {"red": 0.11, "green": 0.21, "blue": 0.37}, {"red": 1, "green": 1, "blue": 1}
@@ -173,7 +174,7 @@ def _update(ws, row, col, value):
     return {"updateCells": {"rows": [{"values": [_cell(value)]}], "fields": "userEnteredValue",
             "start": {"sheetId": ws.id, "rowIndex": row, "columnIndex": col}}}
 
-def change(oid, allowed, status, admin_id):
+def change(oid, allowed, status, admin_id, extra=None, check=None):
     """Holatni o'zgartiradi. Qaytaradi: (order yoki None, xato matni).
     "Berildi" bo'lganda savdo, sotildi va jami tushum bitta so'rovda yoziladi."""
     def f():
@@ -182,7 +183,8 @@ def change(oid, allowed, status, admin_id):
         if i is None: return None, "Buyurtma topilmadi"
         order = data[i]
         if order["holat"] not in allowed: return None, f"Allaqachon: {order['holat']}"
-        upd = {"holat": status, "admin_id": admin_id, "yangilandi": now()}
+        if check and (err := check(order)): return None, err
+        upd = {"holat": status, "admin_id": admin_id, "yangilandi": now(), **(extra or {})}
         ows, head = sheet("Buyurtmalar"), header("Buyurtmalar")
         reqs = [_update(ows, i + 1, head.index(k), v) for k, v in upd.items()]
         if status == DONE:

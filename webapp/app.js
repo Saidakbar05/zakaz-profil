@@ -2,7 +2,7 @@ const tg = Telegram.WebApp; tg.ready(); tg.expand();
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const money = v => Number(v).toLocaleString("ru-RU") + " so'm";
-let products = [], cart = {}, cat = "", view = "home", phone = "", orderId;
+let products = [], cart = {}, cat = "", view = "home", phone = "", mode = "pickup", address = "", orderId;
 try { cart = JSON.parse(localStorage.getItem("cart")) || {}; } catch {}
 
 async function api(url, opts = {}) {
@@ -60,6 +60,10 @@ function basket() {
   screen("cart", ids.map(id => `<div class="box"><b>${esc(byId(id).name_short)}</b>${stepper(id)}<span class="price">${money(byId(id).price * cart[id])}</span></div>`).join("") +
     `<div class="box"><div>Jami: <span class="price">${money(total)}</span></div>
     <input id="phone" type="tel" placeholder="Telefon raqamingiz" value="${esc(phone)}">
+    <div class="seg">${[["pickup", "O'zim olib ketaman"], ["delivery", "Yetkazib berish"]].map(([k, t]) =>
+      `<button data-a="mode" data-id="${k}" class="${mode === k ? "on" : ""}">${t}</button>`).join("")}</div>
+    ${mode === "delivery" ? `<textarea id="addr" rows="3" maxlength="300" placeholder="Manzil va mo'ljal">${esc(address)}</textarea>
+    <small>Yetkazish narxi operator bilan kelishiladi.</small>` : ""}
     <button data-a="contact">Raqamni Telegramdan olish</button>
     <button class="main" data-a="order">Buyurtma berish</button></div>`);
 }
@@ -67,7 +71,7 @@ async function orders() {
   const names = {"Yangi": "⏳ Kutilmoqda", "Tasdiqlandi": "✅ Tasdiqlandi, olib ketishingiz mumkin", "Berildi": "📦 Topshirildi", "Bekor qilindi": "❌ Bekor qilindi"};
   const list = await api("/api/orders");
   screen("orders", list.map(o => `<div class="box"><b>${esc(names[o.holat] || o.holat)}</b><small>${esc(o.raqam)}, ${esc(o.sana)}</small>
-    <div style="white-space:pre-line">${esc(o.tovarlar)}</div><span class="price">${money(o.jami)}</span></div>`).join("") || `<p class="empty">Hali buyurtma yo'q</p>`);
+    <div style="white-space:pre-line">${esc(o.tovarlar)}</div><span class="price">${money(o.jami)}</span><small>${esc(o.yetkazish)}${o.tolov ? ` · To'lov: ${esc(o.tolov)}` : ""}</small></div>`).join("") || `<p class="empty">Hali buyurtma yo'q</p>`);
 }
 async function refresh() {
   products = await api("/api/products");
@@ -87,6 +91,7 @@ const actions = {
   cat: id => { cat = id; home(); },
   add: id => { cart[id] = fit(byId(id), step(byId(id))); save(); tg.HapticFeedback?.impactOccurred("light"); view === "info" ? info(id) : home(); },
   qty: (id, d) => setQty(id, cart[id] + d * step(byId(id))),
+  mode: id => { mode = id; orderId = null; basket(); },
   contact: () => tg.requestContact(ok => {
     let tries = 0;
     const poll = async () => {
@@ -99,9 +104,10 @@ const actions = {
   order: async () => {
     phone = $("#phone").value.trim();
     if (!phone) throw Error("Telefon raqamini kiriting");
+    if (mode === "delivery" && address.trim().length < 5) throw Error("Manzilni to'liq yozing");
     const hex = [...crypto.getRandomValues(new Uint8Array(3))].map(b => b.toString(16).padStart(2, "0")).join("").toUpperCase();
     orderId ||= `MX-${new Date(Date.now() + 5 * 36e5).toISOString().slice(2, 10).replaceAll("-", "")}-${hex}`;
-    await api("/api/orders", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({order_id: orderId, cart, phone})});
+    await api("/api/orders", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({order_id: orderId, cart, phone, mode, address})});
     cart = {}; save();
     await orders();
     tg.showAlert("Buyurtma adminga yuborildi");
@@ -116,6 +122,10 @@ document.addEventListener("click", async e => {
 });
 document.addEventListener("change", e => { if (e.target.type === "number") setQty(e.target.dataset.id, e.target.value); });
 tg.BackButton.onClick(home);
+document.addEventListener("input", e => {
+  if (e.target.id === "phone") phone = e.target.value;
+  if (e.target.id === "addr") address = e.target.value;
+});
 $("#search").oninput = home;
 refresh().then(async () => {
   phone = (await api("/api/me")).phone;

@@ -31,6 +31,8 @@ async def lifespan(app):
 app = FastAPI(lifespan=lifespan)
 
 class NewOrder(BaseModel):
+    mode: str = Field("pickup", pattern="^(pickup|delivery)$")
+    address: str = Field("", max_length=300)
     order_id: str = Field(pattern=r"^MX-\d{6}-[0-9A-F]{6}$")
     cart: dict[str, float]
     phone: str = Field(pattern=r"^\+?[\d ()-]{9,20}$")
@@ -51,11 +53,11 @@ def me(user=Depends(current_user)):
 
 @app.get("/api/orders")
 def my_orders(user=Depends(current_user)):
-    return [{k: o[k] for k in ("raqam", "sana", "tovarlar", "jami", "holat")} for o in mine(user)[::-1][:30]]
+    return [{k: o[k] for k in ("raqam", "sana", "tovarlar", "jami", "holat", "yetkazish", "tolov")} for o in mine(user)[::-1][:30]]
 
 @app.post("/api/orders")
 async def new_order(n: NewOrder, user=Depends(current_user)):
-    await asyncio.to_thread(create_order, n.order_id, user, n.cart, n.phone)
+    await asyncio.to_thread(create_order, n.order_id, user, n.cart, n.phone, n.mode, n.address)
     try: await tg.notify_pending()
     except Exception: logging.exception("Adminga yuborilmadi: %s", n.order_id)
     return {}

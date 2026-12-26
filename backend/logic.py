@@ -13,13 +13,15 @@ def current_user(x_init_data: str = Header("")):
         raise HTTPException(401, "Ilovani botdan qayta oching")
     return json.loads(data["user"])
 
-def create_order(oid, user, cart, phone):
+def create_order(oid, user, cart, phone, mode="pickup", address=""):
     """Narx faqat jadvaldan olinadi."""
     def f():
         old = next((o for o in sheets.rows("Buyurtmalar") if str(o["raqam"]) == oid), None)
         if old:
             if str(old["user_id"]) != str(user["id"]): raise HTTPException(409, "Raqam band")
             return old
+        delivery = mode == "delivery"
+        if delivery and len(address.strip()) < 5: raise HTTPException(400, "Manzilni to'liq yozing")
         prods = {str(p["id"]): p for p in sheets.rows("Products")}
         items = []
         for pid, qty in cart.items():
@@ -35,6 +37,8 @@ def create_order(oid, user, cart, phone):
         lines = "\n".join(f"• {i['name']}: {i['qty']:g} {i['unit']} = {format(i['sum'], ',').replace(',', ' ')}" for i in items)
         order = {"sana": sheets.now(), "raqam": oid, "mijoz": user.get("first_name", ""), "telefon": phone,
                  "tovarlar": lines, "jami": sum(i["sum"] for i in items), "holat": sheets.NEW,
+                 "yetkazish": "Yetkaziladi" if delivery else "Olib ketadi",
+                 "manzil": address.strip() if delivery else "",
                  "user_id": user["id"], "username": user.get("username", ""),
                  "items_json": json.dumps(items, ensure_ascii=False)}
         sheets.append("Buyurtmalar", order)
