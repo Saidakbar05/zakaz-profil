@@ -74,7 +74,7 @@ function checkout() {
   screen("checkout", `<div class="box">
     <div class="seg">${[["pickup", "O'zim olib ketaman"], ["delivery", "Taksida yuborish"]].map(([k, t]) =>
       `<button data-a="mode" data-id="${k}" class="${mode === k ? "on" : ""}">${t}</button>`).join("")}</div>
-    ${mode === "delivery" ? `<textarea id="q" class="field" rows="2" maxlength="300" placeholder="Aniq manzilni kiriting: tuman, ko‘cha, uy raqami, podyezd">${esc(address)}</textarea>
+    ${mode === "delivery" ? `<textarea id="q" class="field" rows="2" maxlength="300" placeholder="Aniq manzilni kiriting:&#10;tuman, ko‘cha, uy raqami, podyezd">${esc(address)}</textarea>
     <div id="sug"></div><div id="map"></div>
     <button class="outline" data-a="locate">📍 Turgan joyim</button>
     <small>Taksi haqini haydovchiga o'zingiz to'laysiz.</small>` : ""}
@@ -85,7 +85,7 @@ function checkout() {
   showMap();
 }
 const geo = async path => (await (await fetch("https://photon.komoot.io/" + path)).json()).features || [];
-const fmt = ({properties: p}) => [...new Set([p.street ? `${p.street} ${p.housenumber || ""}`.trim() : p.name || p.district, p.postcode, p.city || p.county, p.country])].filter(Boolean).join(", ");
+const fmt = ({properties: p}) => [...new Set([p.street ? `${p.street} ${p.housenumber || ""}`.trim() : p.name || p.district, p.postcode, p.city || p.county])].filter(Boolean).join(", ");
 const landmark = ({properties: p}) => p.street && p.name && p.name !== p.street ? p.name : "";
 function setName(name, mark = "") {
   placeName = name.slice(0, 200); address = mark ? `${placeName}, ${mark}` : placeName;

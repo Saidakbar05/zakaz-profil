@@ -62,10 +62,18 @@ def taxi_state(o):
     if o["holat"] != sheets.OK: return ""  # yo'lda va yakunda ortiqcha izoh yo'q
     return f", {TAXI.get(o.get('taksi_holat'), '')}"
 
+def map_links(link):
+    point = coords(link)
+    if not point: return f"🗺 <a href=\"{escape(link)}\">Xaritada ko'rish</a>"
+    lat, lon = point
+    yandex = f"https://yandex.uz/maps/?whatshere%5Bpoint%5D={lon}%2C{lat}&whatshere%5Bzoom%5D=18&ll={lon}%2C{lat}&z=18"
+    google = f"https://maps.google.com/?q={lat},{lon}"
+    return f"🗺 <a href=\"{escape(yandex)}\">Yandex xarita</a>  ·  <a href=\"{google}\">Google xarita</a>"
+
 def address_lines(o):
     full, note = str(o.get("xarita_manzil") or ""), str(o.get("manzil") or "")
     lines = [box(full)] if full else []
-    if o.get("lokatsiya"): lines.append(f"🗺 <a href=\"{escape(str(o['lokatsiya']))}\">Xaritada ko'rish</a>")
+    if o.get("lokatsiya"): lines.append(map_links(str(o["lokatsiya"])))
     if note: lines.append(f"Mo'ljal: {escape(note)}" if full else f"📍 {escape(note)}")
     return "\n".join(lines)
 
@@ -79,7 +87,7 @@ def title(o):
     """Sarlavha hozir nima bo'layotganini aytadi."""
     if o["holat"] == sheets.OK:
         return {PAID: "TO'LOV QABUL QILINDI", "Chek yuborildi": "CHEKNI TEKSHIRING"}.get(o.get("tolov"), "TO'LOV KUTILMOQDA")
-    return {sheets.NEW: "YANGI BUYURTMA", sheets.ROAD: "YO'LDA", sheets.DONE: "YAKUNLANDI",
+    return {sheets.NEW: "YANGI BUYURTMA", sheets.ROAD: "YO'LDA", sheets.DONE: "✅ YAKUNLANDI",
             sheets.CANCEL: "BEKOR QILINDI"}[o["holat"]]
 
 def order_text(o, note=""):
@@ -324,7 +332,7 @@ def street(lat, lon):
         a = data.get("address", {})
         road = f"{a.get('road', '')} {a.get('house_number', '')}".strip() or a.get("neighbourhood", "")
         city = a.get("city") or a.get("town") or a.get("county", "")
-        parts = [road, a.get("postcode"), city, a.get("country")]
+        parts = [road, a.get("postcode"), city]
         return ", ".join(p for p in parts if p) if road else data.get("display_name") or f"{lat}, {lon}"
     except Exception:
         return f"{lat}, {lon}"
