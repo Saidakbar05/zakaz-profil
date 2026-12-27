@@ -2,15 +2,15 @@ const tg = Telegram.WebApp; tg.ready(); tg.expand(); if (tg.isVersionAtLeast("7.
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const money = v => Number(v).toLocaleString("ru-RU") + " so'm";
-let products = [], cart = {}, cat = "", view = "home", phone = "", mode = "pickup", address = "", point = null, placeName = "", map, marker, searchTimer, orderId;
+let products = [], cart = {}, cat = "", view = "home", phone = "", mode = "pickup", address = "", point = null, placeName = "", map, marker, searchTimer, results = [], orderId;
 try { cart = JSON.parse(localStorage.getItem("cart")) || {}; } catch {}
 
 let toastTimer;
-function toast(text) {
+function toast(text, ms = 5000) {
   let t = $("#toast");
   if (!t) { t = document.body.appendChild(document.createElement("div")); t.id = "toast"; }
   t.textContent = text; t.hidden = false;
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.hidden = true, 5000);
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.hidden = true, ms);
 }
 async function api(url, opts = {}) {
   const r = await fetch(url, {...opts, headers: {...opts.headers, "X-Init-Data": tg.initData}});
@@ -74,7 +74,7 @@ function checkout() {
   screen("checkout", `<div class="box">
     <div class="seg">${[["pickup", "O'zim olib ketaman"], ["delivery", "Taksida yuborish"]].map(([k, t]) =>
       `<button data-a="mode" data-id="${k}" class="${mode === k ? "on" : ""}">${t}</button>`).join("")}</div>
-    ${mode === "delivery" ? `<textarea id="q" class="field" rows="2" maxlength="300" placeholder="✏️ Manzilni yozing: ko'cha, uy, podyezd, mo'ljal">${esc(address)}</textarea>
+    ${mode === "delivery" ? `<textarea id="q" class="field" rows="2" maxlength="300" placeholder="Aniq manzilni kiriting: tuman, ko‘cha, uy raqami, podyezd">${esc(address)}</textarea>
     <div id="sug"></div><div id="map"></div>
     <button class="outline" data-a="locate">📍 Turgan joyim</button>
     <small>Taksi haqini haydovchiga o'zingiz to'laysiz.</small>` : ""}
@@ -85,17 +85,21 @@ function checkout() {
   showMap();
 }
 const geo = async path => (await (await fetch("https://photon.komoot.io/" + path)).json()).features || [];
-const nameOf = ({properties: p}) => [...new Set([p.name, p.street && `${p.street} ${p.housenumber || ""}`.trim(), p.district, p.city])].filter(Boolean).join(", ");
-function setName(name) { placeName = address = name.slice(0, 300); if ($("#q")) $("#q").value = address; }
-function place(latlng, zoom, name) {
+const fmt = ({properties: p}) => [...new Set([p.street ? `${p.street} ${p.housenumber || ""}`.trim() : p.name || p.district, p.postcode, p.city || p.county, p.country])].filter(Boolean).join(", ");
+const landmark = ({properties: p}) => p.street && p.name && p.name !== p.street ? p.name : "";
+function setName(name, mark = "") {
+  placeName = name.slice(0, 200); address = mark ? `${placeName}, ${mark}` : placeName;
+  if ($("#q")) $("#q").value = address;
+}
+function place(latlng, zoom, name, mark) {
   point = [latlng.lat, latlng.lng]; orderId = null;
   if (marker) marker.setLatLng(latlng);
-  else marker = L.marker(latlng, {icon: L.divIcon({className: "pin", html: "📍", iconSize: [44, 44], iconAnchor: [22, 42]})}).addTo(map);
+  else marker = L.marker(latlng, {icon: L.divIcon({className: "pin", iconSize: [32, 44], iconAnchor: [16, 44], html: '<svg width="32" height="44" viewBox="0 0 32 44"><path fill="#e53935" stroke="#fff" stroke-width="2" d="M16 1C7.7 1 1 7.6 1 15.800C1 27 16 43 16 43s15-16 15-27.200C31 7.600 24.300 1 16 1z"/><circle cx="16" cy="16" r="6" fill="#fff"/></svg>'})}).addTo(map);
   if (zoom) map.setView(latlng, 17);
-  if (name !== undefined) return setName(name);
+  if (name !== undefined) return setName(name, mark);
   const at = point.join();
   setName(`${latlng.lat.toFixed(5)}, ${latlng.lng.toFixed(5)}`);
-  geo(`reverse?lang=default&lat=${latlng.lat}&lon=${latlng.lng}`).then(f => { if (f[0] && point?.join() === at) setName(nameOf(f[0])); }).catch(() => {});
+  geo(`reverse?lang=default&lat=${latlng.lat}&lon=${latlng.lng}`).then(f => { if (f[0] && point?.join() === at) setName(fmt(f[0]), landmark(f[0])); }).catch(() => {});
 }
 function search(text) {
   clearTimeout(searchTimer);
@@ -108,7 +112,7 @@ function search(text) {
     try {
       const found = await geo(`api/?q=${encodeURIComponent(text)}&lat=41.31&lon=69.28&limit=5&lang=default&bbox=55.9,37.1,73.2,45.6`);
       if ($("#q")?.value !== text) return;
-      $("#sug").innerHTML = found.map(f => `<button data-a="pick" data-id="${f.geometry.coordinates[1]},${f.geometry.coordinates[0]}">${esc(nameOf(f))}</button>`).join("")
+      $("#sug").innerHTML = (results = found).map((f, i) => `<button data-a="pick" data-id="${i}">${esc([landmark(f), fmt(f)].filter(Boolean).join(", "))}</button>`).join("")
         || "<small>Topilmadi. Xaritada o'zingiz belgilang.</small>";
     } catch { $("#sug").innerHTML = "<small>Qidiruv ishlamadi. Xaritada belgilang.</small>"; }
   }, 600);
@@ -116,7 +120,7 @@ function search(text) {
 function showMap() {
   if (map) { map.remove(); map = marker = null; }
   if (!$("#map") || !window.L) return;
-  map = L.map("map").setView(point || [41.311, 69.279], point ? 17 : 11);
+  map = L.map("map").setView(point || [41.311, 69.279], point ? 17 : 13);
   map.attributionControl.setPrefix(false);
   L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {maxZoom: 19, attribution: "© OpenStreetMap"}).addTo(map);
   if (point) { const typed = address; place(L.latLng(point), false, placeName); address = typed; $("#q").value = typed; }
@@ -153,7 +157,10 @@ const actions = {
     navigator.geolocation.getCurrentPosition(p => { place(L.latLng(p.coords.latitude, p.coords.longitude), true); done(); },
       fail, {enableHighAccuracy: true, timeout: 10000});
   }),
-  pick: (id, d, b) => { const name = b.textContent; $("#sug").innerHTML = ""; place(L.latLng(id.split(",").map(Number)), true, name); },
+  pick: id => {
+    const f = results[id], [lon, lat] = f.geometry.coordinates;
+    $("#sug").innerHTML = ""; place(L.latLng(lat, lon), true, fmt(f), landmark(f));
+  },
   close: () => tg.close(),
   contact: () => tg.requestContact(ok => {
     let tries = 0;
@@ -170,12 +177,12 @@ const actions = {
     if (mode === "delivery" && !point) throw Error("Manzilni ro'yxatdan tanlang yoki xaritada belgilang");
     const hex = [...crypto.getRandomValues(new Uint8Array(3))].map(b => b.toString(16).padStart(2, "0")).join("").toUpperCase();
     orderId ||= `MX-${new Date(Date.now() + 5 * 36e5).toISOString().slice(2, 10).replaceAll("-", "")}-${hex}`;
-    toast("⏳ Buyurtma yuborilmoqda...");
+    toast("⏳ Buyurtma yuborilmoqda...", 1500);
     const made = await api("/api/orders", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({order_id: orderId, cart, phone, mode, address: address.slice(placeName.length).replace(/^[\s,]+/, ""), lat: point?.[0], lon: point?.[1], place: placeName})});
     cart = {}; save();
     screen("done", `<div class="done"><div>✅</div><h2>Buyurtma jo'natildi</h2><b>${esc(made.raqam)}</b><p>Qolgan ma'lumotlar bot chatida.</p><button class="main" data-a="close">Yopish</button></div>`);
     $("#bar").hidden = true;
-    setTimeout(() => tg.close(), 7000);
+    setTimeout(() => tg.close(), 4000);
   },
 };
 document.addEventListener("click", async e => {
