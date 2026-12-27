@@ -1,15 +1,17 @@
 import asyncio, json, logging, re
 import requests
-from html import escape
+from html import escape, unescape
 from aiogram import Bot, Dispatcher, F, Router
+from aiogram.client.default import DefaultBotProperties
 from aiogram.filters import Command, CommandObject, CommandStart
 from aiogram.types import (BotCommand, BotCommandScopeAllPrivateChats, BotCommandScopeChat, CallbackQuery,
-                           CopyTextButton, ForceReply, KeyboardButton, ReplyKeyboardMarkup,
-                           ReplyKeyboardRemove, InlineKeyboardButton as Btn, InlineKeyboardMarkup as Kb, Message,
+                           ForceReply, KeyboardButton, ReplyKeyboardMarkup,
+                           ReplyKeyboardRemove, ErrorEvent, InlineKeyboardButton as Btn, InlineKeyboardMarkup as Kb, Message,
                            ReactionTypeEmoji, WebAppInfo)
 from backend import config, sheets
 
-bot, dp, router = Bot(config.BOT_TOKEN), Dispatcher(), Router()
+bot = Bot(config.BOT_TOKEN, default=DefaultBotProperties(link_preview_is_disabled=True))
+dp, router = Dispatcher(), Router()
 dp.include_router(router)
 admin = F.from_user.id.in_(config.ADMIN_IDS)
 phones, albums = {}, {}
@@ -29,9 +31,20 @@ def money(v):
     return f"{sheets.num(v):,.0f}".replace(",", " ")
 
 def items_text(o):
-    lines = [f"<b>{n}. {escape(str(i['name']))}</b>\n\u2003\u2003{i['qty']:g} {escape(str(i['unit']))} × "
-             f"{money(i['price'])} = {money(i['sum'])}" for n, i in enumerate(json.loads(o["items_json"]), 1)]
-    return f"<blockquote>{(chr(10) * 2).join(lines)[:2500]}</blockquote>"
+    items, blocks, size = json.loads(o["items_json"]), [], 0
+    for n, i in enumerate(items, 1):
+        block = (f"<b>{n}. {escape(str(i['name']))}</b>\n\u2003\u2003{i['qty']:g} {escape(str(i['unit']))} × "
+                 f"{money(i['price'])} = {money(i['sum'])}")
+        size += len(block)
+        if size > 2500:
+            blocks.append(f"… va yana {len(items) - n + 1} ta tovar (to'liq ro'yxat mini appda)")
+            break
+        blocks.append(block)
+    return f"<blockquote>{(chr(10) * 2).join(blocks)}</blockquote>"
+
+def fits(text):
+    """Rasm ostiga 1024 belgidan ko'p yozib bo'lmaydi."""
+    return len(unescape(re.sub("<[^>]+>", "", text))) <= 1000
 
 def is_taxi(o):
     return o.get("yetkazish") == "Yetkaziladi"
@@ -41,8 +54,8 @@ TAXI = {"Yuborildi": "mijoz javobi kutilmoqda", "Rozi": "mijoz rozi ✅", "Qimma
 
 def taxi_lines(o):
     text = ""
-    if o.get("taksi"): text += f"\nTaksi: <b>{money(o['taksi'])} so'm</b>, {TAXI.get(o.get('taksi_holat'), '')}"
-    if o.get("xarita_manzil"): text += f"\n\n📍 Xaritadagi manzil (bosib nusxalang):\n<code>{escape(str(o['xarita_manzil']))}</code>"
+    if o.get("taksi") and is_taxi(o): text += f"\nTaksi: <b>{money(o['taksi'])} so'm</b>, {TAXI.get(o.get('taksi_holat'), '')}"
+    if o.get("xarita_manzil"): text += f"\n\n📍 Manzil (bosib nusxalang):\n<code>{escape(str(o['xarita_manzil']))}</code>"
     if o.get("lokatsiya"): text += f"\n🗺 <a href=\"{escape(str(o['lokatsiya']))}\">Xaritada ko'rish</a>"
     if o.get("kuzatuv"): text += f"\n🔗 <a href=\"{escape(str(o['kuzatuv']))}\">Kuzatuv havolasi yuborilgan</a>"
     if o.get("sorov"): text += "\n\n⏳ <b>Mijozdan aniq manzil so'raldi, javob kutilmoqda</b>"
@@ -76,12 +89,14 @@ def client_text(o, note=""):
             if o.get("tolov") == "Chek yuborildi":
                 parts.append("🧾 Chekingiz qabul qilindi.")
             elif number := config.env("CARD_NUMBER", ""):
-                parts.append(f"➖➖➖➖➖➖➖➖\n💳 <b>TO'LOV UCHUN KARTA</b>\n\n<code>{escape(number)}</code>\n"
+                parts.append(f"➖➖➖➖➖➖➖➖\n💳 <b>TO'LOV UCHUN KARTA</b>\n\n<code>{escape(re.sub(r'\s', '', number))}</code>  👈 bosib nusxalang\n"
                              f"👤 <b>{escape(config.env('CARD_OWNER', '').upper())}</b>\n"
                              f"💰 <b>{money(o['jami'])} SO'M</b>\n➖➖➖➖➖➖➖➖\n"
                              "To'lagach, <b>chek skrinshotini shu yerga yuboring</b>.")
                 parts.append("⚠️ <b>Tovaringiz sizga 100% topshiriladi. To'langan pul qaytarilmaydi</b> "
                              "(nuqsonli yoki mos kelmagan tovar bundan mustasno).")
+            else:
+                parts.append("To'lov uchun karta raqamini operator yuboradi.")
             if delivery: parts.append("To'lov tasdiqlangach, taksi narxini yuboramiz. Taksi haqini haydovchiga o'zingiz to'laysiz.")
         elif delivery:
             parts.append({"Yuborildi": f"🚕 Taksi taxminan <b>{taxi} so'm</b>, haydovchiga o'zingiz to'laysiz. Chaqiraylikmi?",
@@ -108,21 +123,24 @@ def client_got(oid, sure=False):
            if sure else [Btn(text="✅ Buyurtmani oldim", callback_data=f"gx:{oid}")])
     return Kb(inline_keyboard=[row])
 
+BACK = {"Qimmat": "↩️ Fikrimdan qaytdim", "Rad etdi": "↩️ Fikrimdan qaytdim", "O'zi": "↩️ Taksiga qaytish"}
+
 def client_offer(oid):
     return Kb(inline_keyboard=[[Btn(text="✅ Roziman", callback_data=f"ty:{oid}"), Btn(text="Yo'q", callback_data=f"tn:{oid}")]])
 
 def client_reasons(oid):
-    return Kb(inline_keyboard=[[Btn(text=t, callback_data=f"tr:{oid}:{k}")] for k, t in
-                               (("q", "Narx qimmat"), ("o", "O'zim olib ketaman"), ("b", "Boshqa sabab"))])
+    rows = [[Btn(text=t, callback_data=f"tr:{oid}:{k}")] for k, t in
+            (("q", "Narx qimmat"), ("o", "O'zim olib ketaman"), ("b", "Boshqa sabab"))]
+    return Kb(inline_keyboard=rows + [[Btn(text="↩️ Orqaga", callback_data=f"tk:{oid}")]])
 
 def client_buttons(o):
-    number = re.sub(r"\s", "", config.env("CARD_NUMBER", ""))
-    if o["holat"] == sheets.OK and number and o.get("tolov") == "Kutilmoqda":
-        return Kb(inline_keyboard=[[Btn(text="📋 Karta raqamini nusxalash", copy_text=CopyTextButton(text=number))]])
     if o["holat"] == sheets.ROAD and o.get("kuzatuv"):
         return Kb(inline_keyboard=[[Btn(text="🚕 Taksini kuzatish", url=str(o["kuzatuv"]))],
                                    *client_got(o["raqam"]).inline_keyboard])
-    if o["holat"] == sheets.OK and is_taxi(o) and o.get("taksi_holat") == "Yuborildi": return client_offer(o["raqam"])
+    answer = o.get("taksi_holat")
+    if o["holat"] == sheets.OK and is_taxi(o) and answer == "Yuborildi": return client_offer(o["raqam"])
+    if o["holat"] == sheets.OK and answer in BACK:
+        return Kb(inline_keyboard=[[Btn(text=BACK[answer], callback_data=f"tb:{o['raqam']}")]])
     if o["holat"] == sheets.NEW: return client_cancel(o["raqam"])
     if o["holat"] == sheets.ROAD: return client_got(o["raqam"])
 
@@ -146,18 +164,20 @@ def buttons(o):
             else Btn(text="🤝 Topshirdim", callback_data=f"give:{oid}"))
     address = (Btn(text="⏳ Manzil kutilmoqda", callback_data=f"wait:{oid}") if o.get("sorov")
                else Btn(text="📍 Manzilni aniqlashtirish", callback_data=f"addr:{oid}"))
-    digits = re.sub(r"\D", "", str(o.get("telefon", "")))
-    call = [Btn(text="📞 Mijozga qo'ng'iroq", url=f"{config.WEBAPP_URL}/call?p={digits}")]
-    copy = str(o.get("xarita_manzil") or "")[:256]
-    extra = [[Btn(text="📋 Manzilni nusxalash", copy_text=CopyTextButton(text=copy))]] if taxi and copy else []
     if o.get("tolov") == PAID:  # to'langan zakazda Bekor yo'q
         undo = Btn(text="↩️ Orqaga", callback_data=f"undo:{oid}")
-        if not taxi: return Kb(inline_keyboard=[call, [give, undo]])
-        if o.get("taksi_holat") != "Rozi": give = Btn(text="🚕 Taksi narxi", callback_data=f"price:{oid}")
-        return Kb(inline_keyboard=extra + [[give, undo], [address]])
+        if not taxi:
+            digits = re.sub(r"\D", "", str(o.get("telefon", "")))
+            call = Btn(text="📞 Mijozga qo'ng'iroq", url=f"{config.WEBAPP_URL}/call?p={digits}")
+            return Kb(inline_keyboard=[[call], [give, undo]])
+        answer = o.get("taksi_holat")
+        if answer == "Rozi": first = [give, undo]
+        elif answer == "Yuborildi": first = [undo]  # mijoz javobi kutilmoqda
+        else: first = [Btn(text="🚕 Taksi narxi", callback_data=f"price:{oid}"), undo]
+        return Kb(inline_keyboard=[first, [address]])
     if not taxi:
-        return Kb(inline_keyboard=[payment_row(oid), call, [give, cancel]])
-    return Kb(inline_keyboard=extra + [payment_row(oid), [address, cancel]])
+        return Kb(inline_keyboard=[payment_row(oid), [give, cancel]])
+    return Kb(inline_keyboard=[payment_row(oid), [address, cancel]])
 
 async def drop(chat, msg_id):
     """Eski kartani o'chiradi (48 soatdan eskisi o'chmasa, tugmalari olinadi)."""
@@ -173,7 +193,7 @@ async def show_client(o, note=""):
     kind, _, file_id = str(o.get("chek", "")).partition(":")
     kw = {"parse_mode": "HTML", "reply_markup": client_buttons(o)}
     try:
-        if file_id and len(re.sub("<[^>]+>", "", text)) <= 1000:
+        if file_id and fits(text):
             send = bot.send_document if kind == "d" else bot.send_photo
             msg = await send(o["user_id"], file_id, caption=text, **kw)
         else:
@@ -191,10 +211,14 @@ async def show_admin(o, note=""):
     kind, _, file_id = str(o.get("chek", "")).partition(":")
     args = {"chat_id": config.ADMIN_CHAT_ID, "parse_mode": "HTML", "reply_markup": kb}
     send = bot.send_document if kind == "d" else bot.send_photo
-    if file_id and len(re.sub("<[^>]+>", "", text)) <= 1000:
+    if file_id and fits(text):
         msg = await send(config.ADMIN_CHAT_ID, file_id, caption=text, parse_mode="HTML", reply_markup=kb)
     else:
-        if file_id: await send(config.ADMIN_CHAT_ID, file_id, caption=str(o["raqam"]))
+        if file_id:  # uzun buyurtma: chek alohida, eskisi o'chadi
+            photo_msg = await send(config.ADMIN_CHAT_ID, file_id, caption=str(o["raqam"]))
+            await drop(config.ADMIN_CHAT_ID, o.get("admin_chek_msg"))
+            o["admin_chek_msg"] = photo_msg.message_id
+            await asyncio.to_thread(sheets.update, str(o["raqam"]), {"admin_chek_msg": photo_msg.message_id})
         msg = await bot.send_message(text=text, **args)
     await drop(config.ADMIN_CHAT_ID, o.get("admin_msg"))
     o["admin_msg"] = msg.message_id
@@ -206,13 +230,21 @@ async def notify_pending():
     async with notify_lock:
         for o in await asyncio.to_thread(sheets.orders):
             if o["holat"] == sheets.NEW and not o["admin_xabar"]:
-                await show_admin(o)
-                await show_client(o)
+                try:
+                    await show_admin(o)
+                    await show_client(o)
+                except Exception:
+                    logging.exception("Zakaz yuborilmadi: %s", o["raqam"])
 
 @router.message(CommandStart(), F.chat.type == "private")
 async def start(m: Message):
-    await m.answer("<b>METROX PROFILE</b>\n\nAssalomu alaykum! 👋\nProfil va mahkamlash vositalari, tayanch oyoqchalar, "
-                   "yashirin petlyalar.\n\nTanlash uchun <b>Katalog</b>ni bosing 👇\n\n" + HINT, parse_mode="HTML",
+    await m.answer("<b>METROX PROFILE</b>\n"
+                   "Profil va mahkamlash vositalari, tayanch oyoqchalar, yashirin petlyalar\n\n"
+                   "Assalomu alaykum! Buyurtma berish oson:\n"
+                   "1. <b>Katalog</b>dan tovar tanlang\n"
+                   "2. Telefon raqamingizni qoldiring\n"
+                   "3. Buyurtma holati shu chatda ko'rinadi\n\n"
+                   "<i>Savolingiz bo'lsa, shu yerga yozing.</i>", parse_mode="HTML",
                    reply_markup=Kb(inline_keyboard=[web("🛍 Katalog"), web("📋 Buyurtmalarim", "?view=orders")]))
 
 @router.message(F.contact)
@@ -316,7 +348,6 @@ async def taxi_tools(c: CallbackQuery):
     order, err = await asyncio.to_thread(sheets.change, oid, (sheets.OK,), sheets.OK, c.from_user.id, {"sorov": "manzil"})
     if not order: return await c.answer(err, show_alert=True)
     await c.answer("Mijozdan so'raldi")
-    await show_client(order)
     await ask_address(order)
     await show_admin(order)
 
@@ -324,14 +355,26 @@ async def taxi_tools(c: CallbackQuery):
 async def waiting_address(c: CallbackQuery):
     await c.answer("Mijozdan manzil so'ralgan. Javobi kelganda karta yangilanadi.", show_alert=True)
 
-@router.callback_query(F.data.regexp(r"^(ty|tn|tr):"))
+@router.callback_query(F.data.regexp(r"^(ty|tn|tk|tb|tr):"))
 async def taxi_answer(c: CallbackQuery):
     action, oid, *reason = c.data.split(":")
     if action == "tn":
         await c.answer()
         return await c.message.edit_reply_markup(reply_markup=client_reasons(oid))
+    if action == "tk":
+        await c.answer()
+        return await c.message.edit_reply_markup(reply_markup=client_offer(oid))
+    if action == "tb":
+        def can_return(o):
+            if str(o["user_id"]) != str(c.from_user.id) or o.get("taksi_holat") not in BACK: return "eski"
+        order, err = await asyncio.to_thread(sheets.change, oid, (sheets.OK,), sheets.OK, "",
+                                             {"yetkazish": "Yetkaziladi", "taksi_holat": "Yuborildi"}, can_return)
+        if not order: return await c.answer("Endi qaytib bo'lmaydi. Shu chatga yozing.", show_alert=True)
+        await c.answer()
+        await show_client(order)
+        return await show_admin(order, "↩️ <b>Mijoz taksiga qaytdi, javobi kutilmoqda</b>")
     values, note = {"q": ({"taksi_holat": "Qimmat"}, "❗️ <b>Mijoz: taksi qimmat</b>"),
-                    "o": ({"yetkazish": "O'zi oladi", "taksi": "", "taksi_holat": "", "sorov": ""},
+                    "o": ({"yetkazish": "O'zi oladi", "taksi_holat": "O'zi", "sorov": ""},
                           "📞 <b>Mijoz o'zi olib ketadi</b>"),
                     "b": ({"taksi_holat": "Rad etdi"}, "❗️ <b>Mijoz taksini rad etdi</b>")}.get(
         reason[0] if reason else "", ({"taksi_holat": "Rozi"}, "✅ <b>Mijoz taksi narxiga rozi</b>"))
@@ -469,6 +512,20 @@ async def set_menu():
     except Exception:
         logging.exception("Menyu yangilanmadi")
 
+@router.message(admin, F.chat.type == "private", F.text, ~F.text.startswith("/"))
+async def admin_hint(m: Message):
+    await m.answer("Bu xabar mijozga bormadi. Uning kartasiga Reply qilib yozing. Ochiq buyurtmalar: /zakazlar")
+
+@dp.errors()
+async def on_error(event: ErrorEvent):
+    logging.error("Bot xatosi", exc_info=event.exception)
+    text = "⚠️ Xatolik yuz berdi. Birozdan keyin qayta urinib ko'ring."
+    try:
+        if event.update.callback_query: await event.update.callback_query.answer(text, show_alert=True)
+        elif event.update.message: await event.update.message.answer(text)
+    except Exception: pass
+    return True
+
 # Eng oxirida: mijozning oddiy xabarlari va cheklari
 @router.message(F.chat.type == "private", ~admin)
 async def from_client(m: Message):
@@ -484,7 +541,7 @@ async def from_client(m: Message):
                                            lambda x: "paid" if x.get("tolov") == PAID else None)
         if order:
             await show_admin(order, "🧾 <b>Chek keldi</b>")
-            if await show_client(order):
+            if await show_client(order) and fits(client_text(order)):
                 try: await m.delete()  # chek kartaning ichida turibdi
                 except Exception: pass
         return
@@ -502,12 +559,8 @@ async def from_client(m: Message):
         await asyncio.to_thread(sheets.update, str(target["raqam"]), values)
         target.update(values)
         await show_admin(target, "📍 <b>Manzil aniqlandi</b>")
-        if asked:
-            await drop(m.chat.id, target.get("sorov_msg"))
-            await m.answer("✅ Manzil qabul qilindi.", reply_markup=ReplyKeyboardRemove())
-            await show_client(target)
-        try: await m.react([ReactionTypeEmoji(emoji="👍")])
-        except Exception: pass
+        if asked: await drop(m.chat.id, target.get("sorov_msg"))
+        await m.answer("✅ Manzil qabul qilindi.", reply_markup=ReplyKeyboardRemove())
         return
     order = (active or mine or [None])[-1]
     head = f"💬 {m.from_user.first_name}" + (f", {order['raqam']}" if order else ", buyurtmasiz") + f"\nID: {m.from_user.id}"
