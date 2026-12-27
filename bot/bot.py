@@ -67,8 +67,7 @@ def map_links(link):
     if not point: return f"🗺 <a href=\"{escape(link)}\">Xaritada ko'rish</a>"
     lat, lon = point
     yandex = f"https://yandex.uz/maps/?whatshere%5Bpoint%5D={lon}%2C{lat}&whatshere%5Bzoom%5D=18&ll={lon}%2C{lat}&z=18"
-    google = f"https://maps.google.com/?q={lat},{lon}"
-    return f"🗺 <a href=\"{escape(yandex)}\">Yandex xarita</a>  ·  <a href=\"{google}\">Google xarita</a>"
+    return f"🗺 <a href=\"{escape(yandex)}\">Xaritada ko'rish</a>"
 
 def address_lines(o):
     full, note = str(o.get("xarita_manzil") or ""), str(o.get("manzil") or "")
