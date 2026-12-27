@@ -31,3 +31,6 @@ textarea{width:100%;resize:vertical;background:var(--bg)}
 #map{height:240px;border-radius:12px;z-index:0}
 #sug{display:flex;flex-direction:column;gap:4px}#sug button{text-align:left;background:var(--bg);font-weight:400}
 .done{text-align:center;padding:70px 0}.done div{font-size:72px}
+.field,#phone{width:100%;background:var(--bg);border:1.5px solid var(--accent);border-radius:12px;padding:12px}
+#map{height:300px}.pin{font-size:40px;line-height:44px;text-align:center}
+#sug button{border-left:4px solid #f59e0b;background:#f59e0b1f}.leaflet-control-attribution{font-size:9px}

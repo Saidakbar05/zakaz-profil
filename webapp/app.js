@@ -68,43 +68,45 @@ function basket() {
     <div class="top"><b>${esc(byId(id).name_short)}</b><button data-a="remove" data-id="${esc(id)}">✕</button></div>
     <div class="top">${stepper(id)}<span class="sum">${money(byId(id).price * cart[id])}</span></div></div></div>`).join(""));
 }
+const hasPhone = () => phone.replace(/\D/g, "").length >= 9;
 function checkout() {
   if (!Object.keys(cart).length) return basket();
   screen("checkout", `<div class="box">
     <div class="seg">${[["pickup", "O'zim olib ketaman"], ["delivery", "Taksida yuborish"]].map(([k, t]) =>
       `<button data-a="mode" data-id="${k}" class="${mode === k ? "on" : ""}">${t}</button>`).join("")}</div>
-    ${mode === "delivery" ? `<input id="q" autocomplete="off" placeholder="Manzilni yozing: ko'cha, joy nomi" value="${esc(placeName)}">
+    ${mode === "delivery" ? `<textarea id="q" class="field" rows="2" maxlength="300" placeholder="✏️ Manzilni yozing: ko'cha, uy, podyezd, mo'ljal">${esc(address)}</textarea>
     <div id="sug"></div><div id="map"></div>
     <button class="outline" data-a="locate">📍 Turgan joyim</button>
-    <input id="addr" maxlength="300" placeholder="Mo'ljal, uy, podyezd (ixtiyoriy)" value="${esc(address)}">
     <small>Taksi haqini haydovchiga o'zingiz to'laysiz.</small>` : ""}
     <input id="phone" type="tel" placeholder="Telefon raqamingiz (majburiy)" required value="${esc(phone)}">
-    <button class="outline" data-a="contact">Raqamni Telegramdan olish</button>
+    <button class="outline" data-a="contact" id="tgphone" ${hasPhone() ? "hidden" : ""}>Raqamni Telegramdan olish</button>
     <div>Jami: <span class="price">${money(total())}</span></div>
     <button class="main" data-a="order">Buyurtma berish</button></div>`);
   showMap();
 }
 const geo = async path => (await (await fetch("https://photon.komoot.io/" + path)).json()).features || [];
 const nameOf = ({properties: p}) => [...new Set([p.name, p.street && `${p.street} ${p.housenumber || ""}`.trim(), p.district, p.city])].filter(Boolean).join(", ");
-function setName(name) { placeName = name.slice(0, 300); if ($("#q")) $("#q").value = placeName; }
+function setName(name) { placeName = address = name.slice(0, 300); if ($("#q")) $("#q").value = address; }
 function place(latlng, zoom, name) {
   point = [latlng.lat, latlng.lng]; orderId = null;
   if (marker) marker.setLatLng(latlng);
-  else marker = L.circleMarker(latlng, {radius: 11, color: "#fff", weight: 3, fillColor: "#e11d48", fillOpacity: 1}).addTo(map);
+  else marker = L.marker(latlng, {icon: L.divIcon({className: "pin", html: "📍", iconSize: [44, 44], iconAnchor: [22, 42]})}).addTo(map);
   if (zoom) map.setView(latlng, 17);
   if (name !== undefined) return setName(name);
   const at = point.join();
   setName(`${latlng.lat.toFixed(5)}, ${latlng.lng.toFixed(5)}`);
-  geo(`reverse?lat=${latlng.lat}&lon=${latlng.lng}`).then(f => { if (f[0] && point?.join() === at) setName(nameOf(f[0])); }).catch(() => {});
+  geo(`reverse?lang=default&lat=${latlng.lat}&lon=${latlng.lng}`).then(f => { if (f[0] && point?.join() === at) setName(nameOf(f[0])); }).catch(() => {});
 }
 function search(text) {
   clearTimeout(searchTimer);
-  placeName = text; point = null; orderId = null;
+  address = text; orderId = null;
+  if (point && placeName && text.startsWith(placeName)) return $("#sug").innerHTML = "";  // tanlangan joyga uy/podyezd qo'shildi
+  point = null; placeName = "";
   if (marker) { marker.remove(); marker = null; }
   if (text.trim().length < 3) return $("#sug").innerHTML = "";
   searchTimer = setTimeout(async () => {
     try {
-      const found = await geo(`api/?q=${encodeURIComponent(text)}&lat=41.31&lon=69.28&limit=5&bbox=55.9,37.1,73.2,45.6`);
+      const found = await geo(`api/?q=${encodeURIComponent(text)}&lat=41.31&lon=69.28&limit=5&lang=default&bbox=55.9,37.1,73.2,45.6`);
       if ($("#q")?.value !== text) return;
       $("#sug").innerHTML = found.map(f => `<button data-a="pick" data-id="${f.geometry.coordinates[1]},${f.geometry.coordinates[0]}">${esc(nameOf(f))}</button>`).join("")
         || "<small>Topilmadi. Xaritada o'zingiz belgilang.</small>";
@@ -117,7 +119,7 @@ function showMap() {
   map = L.map("map").setView(point || [41.311, 69.279], point ? 17 : 11);
   map.attributionControl.setPrefix(false);
   L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {maxZoom: 19, attribution: "© OpenStreetMap"}).addTo(map);
-  if (point) place(L.latLng(point), false, placeName);
+  if (point) { const typed = address; place(L.latLng(point), false, placeName); address = typed; $("#q").value = typed; }
   map.on("click", e => { $("#sug").innerHTML = ""; place(e.latlng); });
 }
 async function orders() {
@@ -152,11 +154,12 @@ const actions = {
       fail, {enableHighAccuracy: true, timeout: 10000});
   }),
   pick: (id, d, b) => { const name = b.textContent; $("#sug").innerHTML = ""; place(L.latLng(id.split(",").map(Number)), true, name); },
+  close: () => tg.close(),
   contact: () => tg.requestContact(ok => {
     let tries = 0;
     const poll = async () => {
       const me = await api("/api/me");
-      if (me.phone) { phone = me.phone; if (view === "checkout") $("#phone").value = phone; }
+      if (me.phone) { phone = me.phone; if (view === "checkout") { $("#phone").value = phone; $("#tgphone").hidden = hasPhone(); } }
       else if (++tries < 5) setTimeout(poll, 1000);
     };
     if (ok) setTimeout(poll, 1000);
@@ -168,11 +171,11 @@ const actions = {
     const hex = [...crypto.getRandomValues(new Uint8Array(3))].map(b => b.toString(16).padStart(2, "0")).join("").toUpperCase();
     orderId ||= `MX-${new Date(Date.now() + 5 * 36e5).toISOString().slice(2, 10).replaceAll("-", "")}-${hex}`;
     toast("⏳ Buyurtma yuborilmoqda...");
-    const made = await api("/api/orders", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({order_id: orderId, cart, phone, mode, address, lat: point?.[0], lon: point?.[1], place: placeName})});
+    const made = await api("/api/orders", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({order_id: orderId, cart, phone, mode, address: address.slice(placeName.length).replace(/^[\s,]+/, ""), lat: point?.[0], lon: point?.[1], place: placeName})});
     cart = {}; save();
-    screen("done", `<div class="done"><div>✅</div><h2>Buyurtma jo'natildi</h2><b>${esc(made.raqam)}</b><p>Davomi bot chatida</p></div>`);
+    screen("done", `<div class="done"><div>✅</div><h2>Buyurtma jo'natildi</h2><b>${esc(made.raqam)}</b><p>Qolgan ma'lumotlar bot chatida.</p><button class="main" data-a="close">Yopish</button></div>`);
     $("#bar").hidden = true;
-    setTimeout(() => tg.close(), 2000);
+    setTimeout(() => tg.close(), 7000);
   },
 };
 document.addEventListener("click", async e => {
@@ -186,8 +189,8 @@ document.addEventListener("change", e => { if (e.target.type === "number") setQt
 tg.BackButton.onClick(() => view === "checkout" ? basket() : home());
 document.addEventListener("input", e => {
   if (e.target.id === "phone") phone = e.target.value;
-  if (e.target.id === "addr") address = e.target.value;
   if (e.target.id === "q") search(e.target.value);
+  if (e.target.id === "phone") $("#tgphone").hidden = hasPhone();
 });
 $("#search").oninput = home;
 refresh().then(async () => {

@@ -52,7 +52,7 @@ TAXI = {"Yuborildi": "mijoz javobi kutilmoqda", "Rozi": "mijoz rozi ✅", "Qimma
 
 def address_lines(o):
     full, note = str(o.get("xarita_manzil") or ""), str(o.get("manzil") or "")
-    lines = [f"📍 <code>{escape(full)}</code>"] if full else []
+    lines = [f"<pre>{escape(full)}</pre>"] if full else []
     if o.get("lokatsiya"): lines.append(f"🗺 <a href=\"{escape(str(o['lokatsiya']))}\">Xaritada ko'rish</a>")
     if note: lines.append(f"Mo'ljal: {escape(note)}" if full else f"📍 {escape(note)}")
     return "\n".join(lines)
@@ -68,7 +68,7 @@ def title(o):
     """Sarlavha hozir nima bo'layotganini aytadi."""
     if o["holat"] == sheets.OK:
         return {PAID: "🟢 TO'LOV QABUL QILINDI", "Chek yuborildi": "🟠 CHEKNI TEKSHIRING"}.get(o.get("tolov"), "🔵 TO'LOV KUTILMOQDA")
-    return {sheets.NEW: "🟡 YANGI", sheets.ROAD: "🟣 YO'LDA", sheets.DONE: "✅ YAKUNLANDI",
+    return {sheets.NEW: "🔔🔔 YANGI BUYURTMA", sheets.ROAD: "🟣 YO'LDA", sheets.DONE: "✅ YAKUNLANDI",
             sheets.CANCEL: "🔴 BEKOR QILINDI"}[o["holat"]]
 
 def order_text(o, note=""):
@@ -90,7 +90,7 @@ def client_text(o, note=""):
              f"<b>Jami: {money(o['jami'])} so'm</b>"]
     place = o.get("xarita_manzil") or o.get("manzil")
     if delivery and state not in (sheets.DONE, sheets.CANCEL):
-        parts[-1] += f"\n🚕 Taksida yuboramiz\n📍 {escape(str(place))}"
+        parts[-1] += f"\n🚕 Taksida yuboramiz\n<pre>{escape(str(place))}</pre>"
     if state == sheets.NEW: parts.append("⏳ Buyurtmangizni ko'rib chiqyapmiz.")
     if state == sheets.OK and not delivery and o.get("tolov") in ("Chek yuborildi", PAID):
         parts.append("📞 Telefon orqali bog'lanamiz.")
@@ -134,7 +134,7 @@ def client_cancel(oid, sure=False):
 
 def client_got(oid, sure=False):
     row = ([Btn(text="Ha, oldim", callback_data=f"gy:{oid}"), Btn(text="Yo'q", callback_data=f"gn:{oid}")]
-           if sure else [Btn(text="✅ Buyurtmani oldim", callback_data=f"gx:{oid}")])
+           if sure else [Btn(text="✅ Buyurtmani oldim", callback_data=f"gy:{oid}", style="success")])
     return Kb(inline_keyboard=[row])
 
 BACK = ("Qimmat", "Rad etdi", "O'zi")  # shu javoblardan orqaga qaytsa bo'ladi
@@ -160,18 +160,18 @@ def client_buttons(o):
 
 def payment_row(oid):
     return [Btn(text="💵 To'lov keldi", callback_data=f"paid:{oid}", style="success"),
-            Btn(text="⚠️ To'lov tushmadi", callback_data=f"nopay:{oid}")]
+            Btn(text="⚠️ To'lov tushmadi", callback_data=f"nopay:{oid}", style="danger")]
 
 def buttons(o):
     oid, state = o["raqam"], o["holat"]
-    cancel = Btn(text="❌ Bekor", callback_data=f"no:{oid}", style="danger")
+    cancel = Btn(text="❌ Rad etish", callback_data=f"no:{oid}", style="danger")
     give = Btn(text="📦 Berildi", callback_data=f"give:{oid}")
     if state == sheets.NEW:
         return Kb(inline_keyboard=[[Btn(text="✅ Tasdiqlash", callback_data=f"ok:{oid}", style="success"), cancel]])
     if state == sheets.ROAD:
-        label = "🔗 Havolani almashtirish" if o.get("kuzatuv") else "🔗 Kuzatuv havolasini yuborish"
-        return Kb(inline_keyboard=[[Btn(text=label, callback_data=f"link:{oid}")],
-                                   [Btn(text="✅ Yetib bordi, yopish", callback_data=f"done:{oid}")]])
+        done = [Btn(text="✅ Yetib bordi, yopish", callback_data=f"done:{oid}")]
+        if o.get("kuzatuv"): return Kb(inline_keyboard=[done])
+        return Kb(inline_keyboard=[[Btn(text="🔗 Kuzatuv havolasini yuborish", callback_data=f"link:{oid}")], done])
     if state != sheets.OK: return None
     taxi = is_taxi(o)
     give = (Btn(text="🚕 Taksiga berdim", callback_data=f"send:{oid}") if taxi
@@ -190,8 +190,12 @@ def buttons(o):
         else: first = [Btn(text="🚕 Taksi narxi", callback_data=f"price:{oid}"), undo]
         return Kb(inline_keyboard=[first] + ([] if o.get("sorov") == "ok" else [[address]]))
     if not taxi:
-        return Kb(inline_keyboard=[payment_row(oid), [cancel]])
-    return Kb(inline_keyboard=[payment_row(oid), [cancel] if o.get("sorov") == "ok" else [address, cancel]])
+        rows = [payment_row(oid)]
+    else:
+        rows = [payment_row(oid)] + ([] if o.get("sorov") == "ok" else [[address]])
+    if o.get("tolov") != "Chek yuborildi":
+        rows.append([Btn(text="↩️ Orqaga", callback_data=f"back:{oid}", style="primary")])
+    return Kb(inline_keyboard=rows)
 
 async def drop(chat, msg_id):
     """Eski kartani o'chiradi (48 soatdan eskisi o'chmasa, tugmalari olinadi)."""
@@ -209,6 +213,7 @@ async def show_client(o, note=""):
     if not kb and o.get("sorov") == "manzil" and o["holat"] == sheets.OK:
         kb = ReplyKeyboardMarkup(keyboard=[[KeyboardButton(text="📍 Turgan joyimni yuborish", request_location=True)]],
                                  resize_keyboard=True, one_time_keyboard=True)
+    if not kb and o.get("sorov") == "ok": kb = ReplyKeyboardRemove()  # lokatsiya tugmasini yopadi
     kw = {"parse_mode": "HTML", "reply_markup": kb}
     try:
         if file_id and fits(text):
@@ -290,6 +295,8 @@ PRICE_ASK = "💰 Taksi narxi"
 LINK_ASK = "🔗 Taksi havolasi"
 
 def coords(link):
+    exact = re.search(r"!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)", link)  # Google'dagi joyning aniq nuqtasi
+    if exact: return float(exact[1]), float(exact[2])
     found = re.search(r"(?:q=|@|ll=)(-?\d+\.\d+)(?:,|%2C)(-?\d+\.\d+)", link)
     if not found: return None
     a, b = float(found[1]), float(found[2])
@@ -301,7 +308,12 @@ def street(lat, lon):
         r = requests.get("https://nominatim.openstreetmap.org/reverse", timeout=8,
                          params={"format": "jsonv2", "lat": lat, "lon": lon, "accept-language": "uz"},
                          headers={"User-Agent": "metrox-profile-bot"})
-        return r.json().get("display_name") or f"{lat}, {lon}"
+        data = r.json()
+        a = data.get("address", {})
+        road = f"{a.get('road', '')} {a.get('house_number', '')}".strip() or a.get("neighbourhood", "")
+        city = a.get("city") or a.get("town") or a.get("county", "")
+        parts = [road, a.get("postcode"), city, a.get("country")]
+        return ", ".join(p for p in parts if p) if road else data.get("display_name") or f"{lat}, {lon}"
     except Exception:
         return f"{lat}, {lon}"
 
@@ -438,7 +450,7 @@ async def clear_photos(m: Message, command: CommandObject):
     await m.answer("🗑 Rasmlar o'chirildi" if ok else "Bunday id topilmadi")
 
 ACTIONS = {  # tugma: (qaysi holatdan, yangi holat)
-    "ok": ((sheets.NEW,), sheets.OK), "paid": ((sheets.OK,), sheets.OK),
+    "ok": ((sheets.NEW,), sheets.OK), "back": ((sheets.OK,), sheets.NEW), "paid": ((sheets.OK,), sheets.OK),
     "nopay": ((sheets.OK,), sheets.OK), "undo": ((sheets.OK,), sheets.OK),
     "give": ((sheets.OK,), sheets.DONE), "no": (OPEN, sheets.CANCEL),
     "send": ((sheets.OK,), sheets.ROAD), "done": ((sheets.ROAD,), sheets.DONE),
@@ -449,18 +461,19 @@ def checker(action):
         paid, taxi = o.get("tolov") == PAID, is_taxi(o)
         if action in ("paid", "nopay") and paid: return "To'lov allaqachon tasdiqlangan"
         if action == "no" and paid: return "To'lov tasdiqlangan. Bekor qilish uchun avval Orqaga bosing"
+        if action == "back" and o.get("tolov") in (PAID, "Chek yuborildi"): return "Chek kelgan, avval uni ko'rib chiqing"
         if action == "undo" and not paid: return "To'lov tasdiqlanmagan"
         if action == "give" and not paid: return "Avval to'lovni tasdiqlang"
         if action == "give" and taxi: return "Taksi buyurtmasida \"Taksiga berdim\" tugmasini bosing"
         if action == "send" and (not taxi or not paid or o.get("taksi_holat") != "Rozi"): return "Avval to'lov va taksi narxi tasdiqlansin"
     return check
 
-@router.callback_query(F.data.regexp(r"^(ok|paid|nopay|undo|give|no|send|done):"))
+@router.callback_query(F.data.regexp(r"^(ok|back|paid|nopay|undo|give|no|send|done):"))
 async def decide(c: CallbackQuery):
     if c.from_user.id not in config.ADMIN_IDS: return await c.answer("Ruxsat yo'q", show_alert=True)
     action, oid = c.data.split(":", 1)
     allowed, status = ACTIONS[action]
-    extra = {"ok": {"tolov": "Kutilmoqda"}, "paid": {"tolov": PAID}, "give": {"tolov": PAID},
+    extra = {"ok": {"tolov": "Kutilmoqda"}, "back": {"tolov": ""}, "paid": {"tolov": PAID}, "give": {"tolov": PAID},
              "nopay": {"tolov": "Kutilmoqda"}, "undo": {"tolov": "Chek yuborildi"}}.get(action)
     await c.answer("Bajarilmoqda...")
     try: order, err = await asyncio.to_thread(sheets.change, oid, allowed, status, c.from_user.id, extra, checker(action))
@@ -568,8 +581,9 @@ async def from_client(m: Message):
         await asyncio.to_thread(sheets.update, str(target["raqam"]), values)
         target.update(values)
         await show_admin(target, "📍 <b>Manzil aniqlandi</b>")
-        if asked: await show_client(target)
-        await m.answer("✅ Manzil qabul qilindi.", reply_markup=ReplyKeyboardRemove())
+        if await show_client(target, "✅ Manzil qabul qilindi.") and (m.location or link):
+            try: await m.delete()
+            except Exception: pass
         return
     order = (active or mine or [None])[-1]
     head = f"💬 {m.from_user.first_name}" + (f", {order['raqam']}" if order else ", buyurtmasiz") + f"\nID: {m.from_user.id}"
