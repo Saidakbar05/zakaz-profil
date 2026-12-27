@@ -12,6 +12,10 @@ function toast(text, ms = 5000) {
   t.textContent = text; t.hidden = false;
   clearTimeout(toastTimer); toastTimer = setTimeout(() => t.hidden = true, ms);
 }
+try {  // oxirgi yetkazilgan manzil
+  const last = JSON.parse(localStorage.getItem("place"));
+  if (last?.point) ({point, placeName, address} = last);
+} catch {}
 async function api(url, opts = {}) {
   const r = await fetch(url, {...opts, headers: {...opts.headers, "X-Init-Data": tg.initData}});
   const data = await r.json().catch(() => ({}));
@@ -122,7 +126,8 @@ function showMap() {
   if (!$("#map") || !window.L) return;
   map = L.map("map").setView(point || [41.311, 69.279], point ? 17 : 13);
   map.attributionControl.setPrefix(false);
-  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {maxZoom: 19, attribution: "© OpenStreetMap"}).addTo(map);
+  L.tileLayer("https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png?key=cb1_5w26_1_e99e7cd7147328198e56dadb", {
+    maxZoom: 20, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attribution/">CARTO</a>'}).addTo(map);
   if (point) { const typed = address; place(L.latLng(point), false, placeName); address = typed; $("#q").value = typed; }
   map.on("click", e => { $("#sug").innerHTML = ""; place(e.latlng); });
 }
@@ -179,6 +184,7 @@ const actions = {
     orderId ||= `MX-${new Date(Date.now() + 5 * 36e5).toISOString().slice(2, 10).replaceAll("-", "")}-${hex}`;
     toast("⏳ Buyurtma yuborilmoqda...", 1500);
     const made = await api("/api/orders", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({order_id: orderId, cart, phone, mode, address: address.slice(placeName.length).replace(/^[\s,]+/, ""), lat: point?.[0], lon: point?.[1], place: placeName})});
+    if (mode === "delivery") try { localStorage.setItem("place", JSON.stringify({point, placeName, address})); } catch {}
     cart = {}; save();
     screen("done", `<div class="done"><div>✅</div><h2>Buyurtma jo'natildi</h2><b>${esc(made.raqam)}</b><p>Qolgan ma'lumotlar bot chatida.</p><button class="main" data-a="close">Yopish</button></div>`);
     $("#bar").hidden = true;
