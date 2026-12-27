@@ -123,7 +123,7 @@ def client_got(oid, sure=False):
            if sure else [Btn(text="✅ Buyurtmani oldim", callback_data=f"gx:{oid}")])
     return Kb(inline_keyboard=[row])
 
-BACK = {"Qimmat": "↩️ Fikrimdan qaytdim", "Rad etdi": "↩️ Fikrimdan qaytdim", "O'zi": "↩️ Taksiga qaytish"}
+BACK = ("Qimmat", "Rad etdi", "O'zi")  # shu javoblardan orqaga qaytsa bo'ladi
 
 def client_offer(oid):
     return Kb(inline_keyboard=[[Btn(text="✅ Roziman", callback_data=f"ty:{oid}"), Btn(text="Yo'q", callback_data=f"tn:{oid}")]])
@@ -140,7 +140,7 @@ def client_buttons(o):
     answer = o.get("taksi_holat")
     if o["holat"] == sheets.OK and is_taxi(o) and answer == "Yuborildi": return client_offer(o["raqam"])
     if o["holat"] == sheets.OK and answer in BACK:
-        return Kb(inline_keyboard=[[Btn(text=BACK[answer], callback_data=f"tb:{o['raqam']}")]])
+        return Kb(inline_keyboard=[[Btn(text="↩️ Orqaga", callback_data=f"tb:{o['raqam']}")]])
     if o["holat"] == sheets.NEW: return client_cancel(o["raqam"])
     if o["holat"] == sheets.ROAD: return client_got(o["raqam"])
 
@@ -372,7 +372,7 @@ async def taxi_answer(c: CallbackQuery):
         if not order: return await c.answer("Endi qaytib bo'lmaydi. Shu chatga yozing.", show_alert=True)
         await c.answer()
         await show_client(order)
-        return await show_admin(order, "↩️ <b>Mijoz taksiga qaytdi, javobi kutilmoqda</b>")
+        return await show_admin(order, "↩️ <b>Mijoz orqaga qaytdi, taksi javobi kutilmoqda</b>")
     values, note = {"q": ({"taksi_holat": "Qimmat"}, "❗️ <b>Mijoz: taksi qimmat</b>"),
                     "o": ({"yetkazish": "O'zi oladi", "taksi_holat": "O'zi", "sorov": ""},
                           "📞 <b>Mijoz o'zi olib ketadi</b>"),
