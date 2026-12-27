@@ -37,6 +37,8 @@ async def lifespan(app):
 app = FastAPI(lifespan=lifespan)
 
 class NewOrder(BaseModel):
+    lat: float | None = Field(None, ge=-90, le=90)
+    lon: float | None = Field(None, ge=-180, le=180)
     mode: str = Field("pickup", pattern="^(pickup|delivery)$")
     address: str = Field("", max_length=300)
     order_id: str = Field(pattern=r"^MX-\d{6}-[0-9A-F]{6}$")
@@ -64,7 +66,8 @@ def my_orders(user=Depends(current_user)):
 
 @app.post("/api/orders")
 async def new_order(n: NewOrder, user=Depends(current_user)):
-    await asyncio.to_thread(create_order, n.order_id, user, n.cart, n.phone, n.mode, n.address)
+    await asyncio.to_thread(create_order, n.order_id, user, n.cart, n.phone, n.mode, n.address,
+                            (n.lat, n.lon) if n.lat is not None and n.lon is not None else None)
     task = asyncio.create_task(notify())  # mijoz botdagi xabarlarni kutib turmaydi
     background.add(task); task.add_done_callback(background.discard)
     return {}

@@ -18,10 +18,8 @@ phones, albums = {}, {}
 PAID = "To'landi"
 HINT = "Savolingiz bo'lsa, shu chatga yozing."
 OPEN = (sheets.NEW, sheets.OK, sheets.ROAD)
-PAY_TEXT = {"Kutilmoqda": "kutilmoqda", "Chek yuborildi": "chek keldi, tekshiring", PAID: "tasdiqlandi ✅"}
 MAP_LINK = re.compile(r"https?://(?:maps\.app\.goo\.gl|goo\.gl/maps|(?:www\.)?google\.[a-z.]+/maps|maps\.google\.[a-z.]+|yandex\.[a-z.]+/maps|maps\.yandex\.[a-z.]+)\S*")
 CODE = re.compile(r"\b(?:MX-\d{6}-[0-9A-F]{6}|M-\d+)\b")
-ICONS = {sheets.NEW: "🟡", sheets.OK: "🔵", sheets.ROAD: "🟣", sheets.DONE: "🟢", sheets.CANCEL: "🔴"}
 NOPAY = "🚫 <b>To'lov hali tushmagan.</b> Tekshirib, chekni qayta yuboring."
 
 def web(text, query=""):
@@ -61,16 +59,22 @@ def taxi_lines(o):
     if o.get("sorov"): text += "\n\n⏳ <b>Mijozdan aniq manzil so'raldi, javob kutilmoqda</b>"
     return text
 
+def title(o):
+    """Sarlavha hozir nima bo'layotganini aytadi."""
+    if o["holat"] == sheets.OK:
+        return {PAID: "🟢 TO'LOV QABUL QILINDI", "Chek yuborildi": "🟠 CHEKNI TEKSHIRING"}.get(o.get("tolov"), "🔵 TO'LOV KUTILMOQDA")
+    return {sheets.NEW: "🟡 YANGI", sheets.ROAD: "🟣 YO'LDA", sheets.DONE: "✅ YAKUNLANDI",
+            sheets.CANCEL: "🔴 BEKOR QILINDI"}[o["holat"]]
+
 def order_text(o, note=""):
     """Adminning bitta kartasi."""
     e = lambda k: escape(str(o.get(k, "")))
     where = (f"🚕 <b>TAKSIDA YUBORISH</b>\n📍 {e('manzil')}" if o.get("yetkazish") == "Yetkaziladi"
              else "📞 <b>O'ZI OLIB KETADI</b>")
-    pay = f"\nTo'lov: <b>{PAY_TEXT.get(o['tolov'], e('tolov'))}</b>" if o.get("tolov") else ""
     user = f", @{e('username')}" if o.get("username") else ""
     return ((f"{note}\n\n" if note else "") +
-            f"{ICONS.get(o['holat'], '')} <b>{e('holat').upper()}</b>  <code>{e('raqam')}</code>\n{where}\n\n"
-            f"<b>{e('mijoz')}</b>{user}\n📞 {e('telefon')}\n{items_text(o)}\n<b>JAMI: {money(o['jami'])} so'm</b>{pay}{taxi_lines(o)}")
+            f"<b>{title(o)}</b>  <code>{e('raqam')}</code>\n{where}\n\n"
+            f"<b>{e('mijoz')}</b>{user}\n📞 {e('telefon')}\n{items_text(o)}\n<b>JAMI: {money(o['jami'])} so'm</b>{taxi_lines(o)}")
 
 def client_text(o, note=""):
     """Mijozning bitta kartasi: holatga qarab o'zgaradi."""
@@ -82,17 +86,16 @@ def client_text(o, note=""):
     if state not in (sheets.DONE, sheets.CANCEL):
         parts[-1] += "\n" + ('🚕 Taksida yuboramiz' if delivery else '📞 Tayyor bo‘lgach siz bilan bog‘lanamiz')
     taxi, answer = money(o.get("taksi", 0)), o.get("taksi_holat", "")
-    if state == sheets.NEW and delivery:
-        parts.append("Aniqroq bo'lishi uchun lokatsiya yuborishingiz mumkin (📎 → Lokatsiya).")
     if state == sheets.OK:
         if o.get("tolov") != PAID:
             if o.get("tolov") == "Chek yuborildi":
                 parts.append("🧾 Chekingiz qabul qilindi.")
             elif number := config.env("CARD_NUMBER", ""):
-                parts.append(f"➖➖➖➖➖➖➖➖\n💳 <b>TO'LOV UCHUN KARTA</b>\n\n<code>{escape(re.sub(r'\s', '', number))}</code>  👈 bosib nusxalang\n"
+                parts.append(f"➖➖➖➖➖➖➖➖\n💳 <b>TO'LOV UCHUN KARTA</b>\n"
+                             f"<code>{escape(re.sub(r'\s', '', number))}</code>\n"
                              f"👤 <b>{escape(config.env('CARD_OWNER', '').upper())}</b>\n"
-                             f"💰 <b>{money(o['jami'])} SO'M</b>\n➖➖➖➖➖➖➖➖\n"
-                             "To'lagach, <b>chek skrinshotini shu yerga yuboring</b>.")
+                             f"💰 <b>{money(o['jami'])} SO'M</b>\n➖➖➖➖➖➖➖➖")
+                parts.append("<blockquote>📸 <b>TO'LOVDAN SO'NG CHEKNI SHU CHATGA YUBORING</b></blockquote>")
                 parts.append("⚠️ <b>Tovaringiz sizga 100% topshiriladi. To'langan pul qaytarilmaydi</b> "
                              "(nuqsonli yoki mos kelmagan tovar bundan mustasno).")
             else:
@@ -176,7 +179,7 @@ def buttons(o):
         else: first = [Btn(text="🚕 Taksi narxi", callback_data=f"price:{oid}"), undo]
         return Kb(inline_keyboard=[first, [address]])
     if not taxi:
-        return Kb(inline_keyboard=[payment_row(oid), [give, cancel]])
+        return Kb(inline_keyboard=[payment_row(oid), [cancel]])
     return Kb(inline_keyboard=[payment_row(oid), [address, cancel]])
 
 async def drop(chat, msg_id):
@@ -231,6 +234,10 @@ async def notify_pending():
         for o in await asyncio.to_thread(sheets.orders):
             if o["holat"] == sheets.NEW and not o["admin_xabar"]:
                 try:
+                    point = coords(str(o.get("lokatsiya", "")))
+                    if point and not o.get("xarita_manzil"):
+                        o["xarita_manzil"] = await asyncio.to_thread(street, *point)
+                        await asyncio.to_thread(sheets.update, str(o["raqam"]), {"xarita_manzil": o["xarita_manzil"]})
                     await show_admin(o)
                     await show_client(o)
                 except Exception:
@@ -442,6 +449,7 @@ def checker(action):
         if action in ("paid", "nopay") and paid: return "To'lov allaqachon tasdiqlangan"
         if action == "no" and paid: return "To'lov tasdiqlangan. Bekor qilish uchun avval Orqaga bosing"
         if action == "undo" and not paid: return "To'lov tasdiqlanmagan"
+        if action == "give" and not paid: return "Avval to'lovni tasdiqlang"
         if action == "give" and taxi: return "Taksi buyurtmasida \"Taksiga berdim\" tugmasini bosing"
         if action == "send" and (not taxi or not paid or o.get("taksi_holat") != "Rozi"): return "Avval to'lov va taksi narxi tasdiqlansin"
     return check
@@ -540,7 +548,7 @@ async def from_client(m: Message):
                                            {"tolov": "Chek yuborildi", "chek": chek},
                                            lambda x: "paid" if x.get("tolov") == PAID else None)
         if order:
-            await show_admin(order, "🧾 <b>Chek keldi</b>")
+            await show_admin(order)
             if await show_client(order) and fits(client_text(order)):
                 try: await m.delete()  # chek kartaning ichida turibdi
                 except Exception: pass

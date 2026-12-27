@@ -13,7 +13,7 @@ def current_user(x_init_data: str = Header("")):
         raise HTTPException(401, "Ilovani botdan qayta oching")
     return json.loads(data["user"])
 
-def create_order(oid, user, cart, phone, mode="pickup", address=""):
+def create_order(oid, user, cart, phone, mode="pickup", address="", point=None):
     """Narx faqat jadvaldan olinadi."""
     def f():
         orders = sheets.rows("Buyurtmalar")
@@ -22,7 +22,8 @@ def create_order(oid, user, cart, phone, mode="pickup", address=""):
             if str(old["user_id"]) != str(user["id"]): raise HTTPException(409, "Raqam band")
             return old
         delivery = mode == "delivery"
-        if delivery and len(address.strip()) < 5: raise HTTPException(400, "Manzilni to'liq yozing")
+        if delivery and not point and len(address.strip()) < 5:
+            raise HTTPException(400, "Xaritada belgilang yoki manzilni yozing")
         prods = {str(p["id"]): p for p in sheets.rows("Products")}
         items = []
         for pid, qty in cart.items():
@@ -41,7 +42,8 @@ def create_order(oid, user, cart, phone, mode="pickup", address=""):
         order = {"sana": sheets.now(), "raqam": f"M-{number}", "kalit": oid, "mijoz": user.get("first_name", ""), "telefon": phone,
                  "tovarlar": lines, "jami": sum(i["sum"] for i in items), "holat": sheets.NEW,
                  "yetkazish": "Yetkaziladi" if delivery else "O'zi oladi",
-                 "manzil": address.strip() if delivery else "",
+                 "manzil": (address.strip() or "Xaritada belgilangan") if delivery else "",
+                 "lokatsiya": f"https://maps.google.com/?q={point[0]:.6f},{point[1]:.6f}" if delivery and point else "",
                  "user_id": user["id"], "username": user.get("username", ""),
                  "items_json": json.dumps(items, ensure_ascii=False)}
         sheets.append("Buyurtmalar", order)

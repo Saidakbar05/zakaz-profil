@@ -1,8 +1,8 @@
-const tg = Telegram.WebApp; tg.ready(); tg.expand();
+const tg = Telegram.WebApp; tg.ready(); tg.expand(); if (tg.isVersionAtLeast("7.7")) tg.disableVerticalSwipes();
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const money = v => Number(v).toLocaleString("ru-RU") + " so'm";
-let products = [], cart = {}, cat = "", view = "home", phone = "", mode = "pickup", address = "", orderId;
+let products = [], cart = {}, cat = "", view = "home", phone = "", mode = "pickup", address = "", point = null, map, marker, orderId;
 try { cart = JSON.parse(localStorage.getItem("cart")) || {}; } catch {}
 
 let toastTimer;
@@ -73,12 +73,29 @@ function checkout() {
   screen("checkout", `<div class="box">
     <div class="seg">${[["pickup", "O'zim olib ketaman"], ["delivery", "Taksida yuborish"]].map(([k, t]) =>
       `<button data-a="mode" data-id="${k}" class="${mode === k ? "on" : ""}">${t}</button>`).join("")}</div>
-    ${mode === "delivery" ? `<textarea id="addr" rows="3" maxlength="300" placeholder="Manzil va mo'ljal">${esc(address)}</textarea>
-    <small>Taksi haqini haydovchiga o'zingiz to'laysiz. Narxini botda yuboramiz.</small>` : ""}
+    ${mode === "delivery" ? `<small>Xaritada taksi boradigan joyni bosing:</small><div id="map"></div>
+    <button class="outline" data-a="locate">📍 Turgan joyim</button>
+    <textarea id="addr" rows="3" maxlength="300" placeholder="Aniq manzil: ko'cha, uy, mo'ljal">${esc(address)}</textarea>
+    <small>Taksi shu manzil bo'yicha chaqiriladi. Haqini haydovchiga o'zingiz to'laysiz.</small>` : ""}
     <input id="phone" type="tel" placeholder="Telefon raqamingiz (majburiy)" required value="${esc(phone)}">
     <button class="outline" data-a="contact">📞 Raqamni Telegramdan olish</button>
     <div>Jami: <span class="price">${money(total())}</span></div>
     <button class="main" data-a="order">Buyurtma berish</button></div>`);
+  showMap();
+}
+function place(latlng, zoom) {
+  point = [latlng.lat, latlng.lng]; orderId = null;
+  if (marker) marker.setLatLng(latlng);
+  else marker = L.circleMarker(latlng, {radius: 11, color: "#fff", weight: 3, fillColor: "#e11d48", fillOpacity: 1}).addTo(map);
+  if (zoom) map.setView(latlng, 17);
+}
+function showMap() {
+  if (map) { map.remove(); map = marker = null; }
+  if (!$("#map") || !window.L) return;
+  map = L.map("map").setView(point || [41.311, 69.279], point ? 17 : 11);
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {maxZoom: 19, attribution: "© OpenStreetMap"}).addTo(map);
+  if (point) place(L.latLng(point));
+  map.on("click", e => place(e.latlng));
 }
 async function orders() {
   const names = {"Yangi": "⏳ Kutilmoqda", "Tasdiqlandi": "✅ Tasdiqlandi", "Yo'lda": "🚕 Yo'lda", "Berildi": "✅ Yakunlandi", "Bekor qilindi": "❌ Bekor qilindi"};
@@ -105,6 +122,12 @@ const actions = {
   add: id => { cart[id] = fit(byId(id), step(byId(id))); save(); tg.HapticFeedback?.impactOccurred("light"); view === "info" ? info(id) : home(); },
   qty: (id, d) => setQty(id, cart[id] + d * step(byId(id))),
   mode: id => { mode = id; orderId = null; checkout(); },
+  locate: () => new Promise(done => {
+    const fail = () => { toast("Joylashuv olinmadi. Xaritada o'zingiz belgilang."); done(); };
+    if (!navigator.geolocation || !map) return fail();
+    navigator.geolocation.getCurrentPosition(p => { place(L.latLng(p.coords.latitude, p.coords.longitude), true); done(); },
+      fail, {enableHighAccuracy: true, timeout: 10000});
+  }),
   contact: () => tg.requestContact(ok => {
     let tries = 0;
     const poll = async () => {
@@ -117,11 +140,11 @@ const actions = {
   order: async () => {
     phone = $("#phone").value.trim();
     if (phone.replace(/\D/g, "").length < 9) { $("#phone").focus(); throw Error("Telefon raqamingizni yozing (majburiy)"); }
-    if (mode === "delivery" && address.trim().length < 5) throw Error("Manzilni to'liq yozing");
+    if (mode === "delivery" && !point && address.trim().length < 5) throw Error("Xaritada belgilang yoki manzilni yozing");
     const hex = [...crypto.getRandomValues(new Uint8Array(3))].map(b => b.toString(16).padStart(2, "0")).join("").toUpperCase();
     orderId ||= `MX-${new Date(Date.now() + 5 * 36e5).toISOString().slice(2, 10).replaceAll("-", "")}-${hex}`;
     toast("⏳ Buyurtma yuborilmoqda...");
-    await api("/api/orders", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({order_id: orderId, cart, phone, mode, address})});
+    await api("/api/orders", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({order_id: orderId, cart, phone, mode, address, lat: point?.[0], lon: point?.[1]})});
     cart = {}; save();
     toast("✅ Buyurtma jo'natildi. Qolgan ma'lumotlar bot chatida.");
     await orders();
