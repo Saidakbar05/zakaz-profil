@@ -43,8 +43,7 @@ def create_order(oid, user, cart, phone, mode="pickup", address="", point=None, 
                  "tovarlar": lines, "jami": sum(i["sum"] for i in items), "holat": sheets.NEW,
                  "yetkazish": "Yetkaziladi" if delivery else "O'zi oladi",
                  "manzil": address.strip() if delivery else "",
-                 "xarita_manzil": place.strip() if delivery else "",
-                 "lokatsiya": f"https://maps.google.com/?q={point[0]:.6f},{point[1]:.6f}" if delivery and point else "",
+                                  "lokatsiya": f"https://maps.google.com/?q={point[0]:.6f},{point[1]:.6f}" if delivery and point else "",
                  "user_id": user["id"], "username": user.get("username", ""),
                  "items_json": json.dumps(items, ensure_ascii=False)}
         sheets.append("Buyurtmalar", order)

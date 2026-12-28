@@ -234,6 +234,7 @@ async def drop(chat, msg_id):
 
 async def show_client(o, note=""):
     """Chek bo'lsa, chek rasmi va ma'lumot mijozda ham bitta xabarda."""
+    await fill(o)
     text = client_text(o, note)
     kind, _, file_id = str(o.get("chek", "")).partition(":")
     kb = client_buttons(o)
@@ -257,6 +258,7 @@ async def show_client(o, note=""):
 
 async def show_admin(o, note=""):
     """Admin kartasi. Chek bo'lsa, chek rasmi va ma'lumot bitta xabarda."""
+    await fill(o)
     text, kb = order_text(o, note), buttons(o)
     kind, _, file_id = str(o.get("chek", "")).partition(":")
     args = {"chat_id": config.ADMIN_CHAT_ID, "parse_mode": "HTML", "reply_markup": kb}
@@ -281,10 +283,6 @@ async def notify_pending():
         for o in await asyncio.to_thread(sheets.orders):
             if o["holat"] == sheets.NEW and not o["admin_xabar"]:
                 try:
-                    point = coords(str(o.get("lokatsiya", "")))
-                    if point and not o.get("xarita_manzil"):
-                        o["xarita_manzil"] = await asyncio.to_thread(street, *point)
-                        await asyncio.to_thread(sheets.update, str(o["raqam"]), {"xarita_manzil": o["xarita_manzil"]})
                     await show_admin(o)
                     await show_client(o)
                 except Exception:
@@ -329,8 +327,32 @@ def coords(link):
     a, b = float(found[1]), float(found[2])
     return (b, a) if "yandex" in link else (a, b)
 
+YANDEX_GEOCODER = config.env("YANDEX_GEOCODER_KEY", "e25c40d8-a82b-4bf5-8a86-d440a4515d00")
+
+def yandex_street(lat, lon):
+    r = requests.get("https://geocode-maps.yandex.ru/v1/", timeout=8, headers={"Referer": config.WEBAPP_URL},
+                     params={"apikey": YANDEX_GEOCODER, "geocode": f"{lon},{lat}", "format": "json", "lang": "uz_UZ", "results": 1})
+    a = r.json()["response"]["GeoObjectCollection"]["featureMember"][0]["GeoObject"]["metaDataProperty"]["GeocoderMetaData"]["Address"]
+    part = {c["kind"]: c["name"] for c in a["Components"]}
+    road = " ".join(x for x in (part.get("street") or part.get("district"), part.get("house")) if x)
+    return ", ".join(x for x in (road, a.get("postal_code"), part.get("locality")) if x) if road else a["formatted"]
+
+addresses = {}  # nuqta -> manzil matni. Faqat xotirada, jadvalga yozilmaydi.
+
+async def fill(o):
+    """Kartada ko'rsatish uchun manzil matnini nuqtadan oladi."""
+    point = coords(str(o.get("lokatsiya", "")))
+    if point:
+        if point not in addresses:
+            if len(addresses) > 500: addresses.clear()
+            addresses[point] = await asyncio.to_thread(street, *point)
+        o["xarita_manzil"] = addresses[point]
+
 def street(lat, lon):
-    """Koordinatadan manzil matni (OpenStreetMap). Topilmasa koordinata."""
+    """Koordinatadan manzil matni: avval Yandex, ishlamasa OpenStreetMap."""
+    if YANDEX_GEOCODER:
+        try: return yandex_street(lat, lon)
+        except Exception: logging.warning("Yandex geokoder ishlamadi", exc_info=True)
     try:
         r = requests.get("https://nominatim.openstreetmap.org/reverse", timeout=8,
                          params={"format": "jsonv2", "lat": lat, "lon": lon, "accept-language": "uz"},
@@ -509,6 +531,7 @@ async def decide(c: CallbackQuery):
         raise
     if not order: return await c.message.reply(f"⚠️ {err.replace('Allaqachon:', 'Buyurtma holati:')}")
     note = "Mijozga to'lov tushmagani aytildi." if action == "nopay" else ""
+    await fill(order)
     edit = c.message.edit_text if c.message.text else c.message.edit_caption
     try: await edit(**{"text" if c.message.text else "caption": order_text(order, note)},
                     reply_markup=buttons(order), parse_mode="HTML")
@@ -603,8 +626,6 @@ async def from_client(m: Message):
                   else {"lokatsiya": link[0], "sorov": "ok"} if link
                   else {"manzil": f"{target['manzil']} | {m.text}"[:600], "sorov": "ok"})
         if m.location: values["sorov"] = "ok"
-        point = (m.location.latitude, m.location.longitude) if m.location else coords(link[0]) if link else None
-        if point: values["xarita_manzil"] = await asyncio.to_thread(street, *point)
         await asyncio.to_thread(sheets.update, str(target["raqam"]), values)
         target.update(values)
         await show_admin(target, "📍 <b>Manzil aniqlandi</b>")
