@@ -101,7 +101,7 @@ function fromYandex(data) {
   const a = g.metaDataProperty.GeocoderMetaData.Address, part = k => a.Components.find(c => c.kind === k)?.name;
   const road = [part("street") || part("district"), part("house")].filter(Boolean).join(" ");
   const [lon, lat] = g.Point.pos.split(" ").map(Number);
-  return {at: [lat, lon], name: road ? [road, a.postal_code, part("locality")].filter(Boolean).join(", ") : a.formatted};
+  return {at: [lat, lon], house: !!part("house"), name: part("house") ? [road, a.postal_code, part("locality")].filter(Boolean).join(", ") : a.formatted};
 }
 function fromOsm({geometry, properties: p}) {
   const [lon, lat] = geometry.coordinates, road = p.street ? `${p.street} ${p.housenumber || ""}`.trim() : p.name || p.district;
@@ -118,25 +118,30 @@ async function mapGeocode(query, options) {
   if (!g) return null;
   const a = g.properties.get("metaDataProperty.GeocoderMetaData.Address"), part = k => a.Components.find(c => c.kind === k)?.name;
   const road = [part("street") || part("district"), part("house")].filter(Boolean).join(" ");
-  return {at: g.geometry.getCoordinates(), name: road ? [road, a.postal_code, part("locality")].filter(Boolean).join(", ") : a.formatted};
+  return {at: g.geometry.getCoordinates(), house: !!part("house"), name: part("house") ? [road, a.postal_code, part("locality")].filter(Boolean).join(", ") : a.formatted};
 }
 async function reverse([lat, lon]) {
-  if (USE_YANDEX_ADDRESS) try { const r = await mapGeocode([lat, lon], {kind: "house"}); if (r) return r; } catch (e) { yandexError = `Yandex manzil: ${reason(e)}`; }
-  if (USE_YANDEX_ADDRESS) try { const r = await yandexGeocode(`geocode=${lon},${lat}`); if (r) return r; } catch {}
+  if (USE_YANDEX_ADDRESS) {
+    try { const r = await yandexGeocode(`geocode=${lon},${lat}&kind=house`); if (r) return r; } catch (e) { yandexError = `Yandex manzil: ${reason(e)}`; }
+    try { const r = await mapGeocode([lat, lon], {kind: "house"}); if (r) return r; } catch (e) { yandexError += ` ${reason(e)}`; }
+  }
   const f = (await json(`https://photon.komoot.io/reverse?lang=default&lat=${lat}&lon=${lon}`)).features[0];
   return f && fromOsm(f);
 }
 async function suggest(text) {
   yandexError = "";
-  if (USE_YANDEX_ADDRESS) try {
-    await ready();
-    const found = await ymaps.suggest(text, {results: 5, boundedBy: [[40.9, 68.9], [41.6, 69.7]]});
-    if (found.length) return found.map(x => ({label: x.displayName, title: x.displayName.split(",")[0], value: x.value}));
-  } catch (e) { yandexError = `Yandex qidiruvi: ${reason(e)}`; }
-  if (USE_YANDEX_ADDRESS) try {
-    const d = await json(`https://suggest-maps.yandex.ru/v1/suggest?apikey=${SUGGEST_KEY}&text=${encodeURIComponent(text)}&lang=uz&ll=69.28,41.31&spn=1.5,1.5&results=5&print_address=1&attrs=uri`);
-    return (d.results || []).filter(x => x.uri).map(x => ({label: [x.title.text, x.subtitle?.text].filter(Boolean).join(", "), title: x.title.text, uri: x.uri}));
-  } catch (e) { yandexError += ` HTTP: ${reason(e)}. Bepul xarita ishlatildi.`; }
+  if (USE_YANDEX_ADDRESS) {
+    try {  // o'zbekcha variantlar
+      const d = await json(`https://suggest-maps.yandex.ru/v1/suggest?apikey=${SUGGEST_KEY}&text=${encodeURIComponent(text)}&lang=uz&ll=69.28,41.31&spn=1.5,1.5&results=5&print_address=1&attrs=uri`);
+      const found = (d.results || []).filter(x => x.uri).map(x => ({label: [x.title.text, x.subtitle?.text].filter(Boolean).join(", "), title: x.title.text, uri: x.uri}));
+      if (found.length) return found;
+    } catch (e) { yandexError = `Yandex o'zbekcha qidiruvi: ${reason(e)}`; }
+    try {
+      await ready();
+      const found = await ymaps.suggest(text, {results: 5, boundedBy: [[40.9, 68.9], [41.6, 69.7]]});
+      if (found.length) return found.map(x => ({label: x.displayName, title: x.displayName.split(",")[0], value: x.value}));
+    } catch (e) { yandexError += ` ${reason(e)}`; }
+  }
   const d = await json(`https://photon.komoot.io/api/?q=${encodeURIComponent(text)}&lat=41.31&lon=69.28&limit=5&lang=default&bbox=55.9,37.1,73.2,45.6`);
   return d.features.map(f => { const r = fromOsm(f); return {label: [r.mark, r.name].filter(Boolean).join(", "), found: r}; });
 }
@@ -226,10 +231,13 @@ const actions = {
   }),
   pick: async id => {
     const f = results[id];
-    const r = f.found || (f.value ? await mapGeocode(f.value) : await yandexGeocode(`uri=${encodeURIComponent(f.uri)}`));
+    let r = f.found;
+    if (!r && f.uri) r = await yandexGeocode(`uri=${encodeURIComponent(f.uri)}`).catch(() => null);
+    if (!r) r = await mapGeocode(f.value || f.label).catch(() => null);
     if (!r) throw Error("Bu joy topilmadi. Xaritada belgilang.");
-    const mark = f.found ? r.mark : r.name.toLowerCase().includes(f.title.toLowerCase()) ? "" : f.title;
-    $("#sug").innerHTML = ""; place(r.at, true, r.name, mark);
+    const full = r.house || f.found ? r : await reverse(r.at).catch(() => null) || r;
+    const mark = f.found ? r.mark : full.name.toLowerCase().includes(f.title.toLowerCase()) ? "" : f.title;
+    $("#sug").innerHTML = ""; place(r.at, true, full.name, mark);
   },
   close: () => tg.close(),
   contact: () => tg.requestContact(ok => {
