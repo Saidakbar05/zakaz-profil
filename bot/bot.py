@@ -20,7 +20,8 @@ HINT = "Savolingiz bo'lsa, shu chatga yozing."
 OPEN = (sheets.NEW, sheets.OK, sheets.ROAD)
 MAP_LINK = re.compile(r"https?://(?:maps\.app\.goo\.gl|goo\.gl/maps|(?:www\.)?google\.[a-z.]+/maps|maps\.google\.[a-z.]+|yandex\.[a-z.]+/maps|maps\.yandex\.[a-z.]+)\S*")
 CODE = re.compile(r"\b(?:MX-\d{6}-[0-9A-F]{6}|M-\d+)\b")
-NOPAY = "⚠️ <b>To'lov hali tushmagan.</b> Tekshirib, chekni qayta yuboring."
+NOPAY = ("<blockquote>⚠️ To'lovingiz hozircha bizga kelib tushmadi. Iltimos, tekshirib ko'ring "
+         "va chekni shu chatga qayta yuboring. Rahmat!</blockquote>")
 
 def web(text, query=""):
     return [Btn(text=text, web_app=WebAppInfo(url=config.WEBAPP_URL + "/" + query))]
@@ -132,8 +133,6 @@ def client_text(o, note=""):
                              f"👤 <b>{escape(config.env('CARD_OWNER', '').upper())}</b>\n"
                              f"💰 <b>{money(o['jami'])} SO'M</b>\n➖➖➖➖➖➖➖➖")
                 parts.append("<blockquote>🧾 <b>TO'LOVDAN SO'NG CHEKNI SHU CHATGA YUBORING</b></blockquote>")
-                parts.append("⚠️ <b>Tovaringiz sizga 100% topshiriladi. To'langan pul qaytarilmaydi</b> "
-                             "(nuqsonli yoki mos kelmagan tovar bundan mustasno).")
             else:
                 parts.append("To'lov uchun karta raqamini operator yuboradi.")
             if delivery: parts.append("To'lov tasdiqlangach, taksi narxini yuboramiz. Taksi haqini haydovchiga o'zingiz to'laysiz.")
@@ -182,7 +181,7 @@ def client_buttons(o):
     if o["holat"] == sheets.OK and is_taxi(o) and answer == "Yuborildi": return client_offer(o["raqam"])
     if o["holat"] == sheets.OK and answer in BACK:
         return Kb(inline_keyboard=[[Btn(text="↩️ Orqaga", callback_data=f"tb:{o['raqam']}")]])
-    if o["holat"] == sheets.NEW: return client_cancel(o["raqam"])
+    if o["holat"] == sheets.NEW and o.get("tolov") != "Chek yuborildi": return client_cancel(o["raqam"])
     if o["holat"] == sheets.ROAD: return client_got(o["raqam"])
 
 def payment_row(oid):
@@ -220,8 +219,7 @@ def buttons(o):
         rows = [payment_row(oid)]
     else:
         rows = [payment_row(oid)] + ([] if o.get("sorov") == "ok" or exact(o) else [[address]])
-    if o.get("tolov") != "Chek yuborildi":
-        rows.append([Btn(text="↩️ Orqaga", callback_data=f"back:{oid}")])
+    rows.append([Btn(text="↩️ Orqaga", callback_data=f"back:{oid}")])
     return Kb(inline_keyboard=rows)
 
 async def drop(chat, msg_id):
@@ -290,13 +288,14 @@ async def notify_pending():
 
 @router.message(CommandStart(), F.chat.type == "private")
 async def start(m: Message):
-    await m.answer("<b>METROX PROFILE</b>\n"
+      await m.answer("<b>METROX PROFILE</b>\n"
                    "Profil va mahkamlash vositalari, tayanch oyoqchalar, yashirin petlyalar\n\n"
-                   "Assalomu alaykum! Buyurtma berish oson:\n"
-                   "1. <b>Katalog</b>dan tovar tanlang\n"
-                   "2. Telefon raqamingizni qoldiring\n"
+                   "Assalomu alaykum! Xush kelibsiz 👋\n"
+                   "Buyurtma berish uchun:\n"
+                   "1. <b>Katalog</b>dan kerakli tovarni tanlang\n"
+                   "2. Manzil va telefon raqamingizni kiriting\n"
                    "3. Buyurtma holati shu chatda ko'rinadi\n\n"
-                   "<i>Savolingiz bo'lsa, shu yerga yozing.</i>", parse_mode="HTML",
+                   "<i>Savolingiz bo'lsa, shu chatga yozishingiz mumkin.</i>", parse_mode="HTML",
                    reply_markup=Kb(inline_keyboard=[web("🛍 Katalog"), web("📋 Buyurtmalarim", "?view=orders")]))
 
 @router.message(F.contact)
@@ -505,12 +504,13 @@ ACTIONS = {  # tugma: (qaysi holatdan, yangi holat)
     "send": ((sheets.OK,), sheets.ROAD), "done": ((sheets.ROAD,), sheets.DONE),
 }
 
-def checker(action):
+def checker(action, extra):
     def check(o):
         paid, taxi = o.get("tolov") == PAID, is_taxi(o)
+        if action == "ok" and o.get("tolov") == "Chek yuborildi": extra.pop("tolov", None)
         if action in ("paid", "nopay") and paid: return "To'lov allaqachon tasdiqlangan"
+        if action == "back" and paid: return "To'lov tasdiqlangan, avval to'lov Orqaga qilinsin"
         if action == "no" and paid: return "To'lov tasdiqlangan. Bekor qilish uchun avval Orqaga bosing"
-        if action == "back" and o.get("tolov") in (PAID, "Chek yuborildi"): return "Chek kelgan, avval uni ko'rib chiqing"
         if action == "undo" and not paid: return "To'lov tasdiqlanmagan"
         if action == "give" and not paid: return "Avval to'lovni tasdiqlang"
         if action == "give" and taxi: return "Taksi buyurtmasida \"Taksiga berdim\" tugmasini bosing"
@@ -522,15 +522,19 @@ async def decide(c: CallbackQuery):
     if c.from_user.id not in config.ADMIN_IDS: return await c.answer("Ruxsat yo'q", show_alert=True)
     action, oid = c.data.split(":", 1)
     allowed, status = ACTIONS[action]
-    extra = {"ok": {"tolov": "Kutilmoqda"}, "back": {"tolov": ""}, "paid": {"tolov": PAID}, "give": {"tolov": PAID},
+    extra = {"ok": {"tolov": "Kutilmoqda"}, "paid": {"tolov": PAID}, "give": {"tolov": PAID},
              "nopay": {"tolov": "Kutilmoqda"}, "undo": {"tolov": "Chek yuborildi"}}.get(action)
     await c.answer("Bajarilmoqda...")
-    try: order, err = await asyncio.to_thread(sheets.change, oid, allowed, status, c.from_user.id, extra, checker(action))
+    try: order, err = await asyncio.to_thread(sheets.change, oid, allowed, status, c.from_user.id, extra, checker(action, extra))
     except Exception:
         await c.message.reply("⚠️ Sheets xatosi. Tugmani qayta bosing.")
         raise
     if not order: return await c.message.reply(f"⚠️ {err.replace('Allaqachon:', 'Buyurtma holati:')}")
-    note = "Mijozga to'lov tushmagani aytildi." if action == "nopay" else ""
+    note = ""
+    if action == "nopay":
+        note = ("<blockquote>✅ Mijozga to'lov tushmagani haqida xabar yetkazildi</blockquote>"
+                if await show_client(order, NOPAY) else
+                "<blockquote>⚠️ Mijozga xabar yetkazilmadi</blockquote>")
     await fill(order)
     edit = c.message.edit_text if c.message.text else c.message.edit_caption
     try: await edit(**{"text" if c.message.text else "caption": order_text(order, note)},
@@ -538,8 +542,8 @@ async def decide(c: CallbackQuery):
     except Exception:
         logging.exception("Karta yangilanmadi: %s", oid)
         await show_admin(order, note)
-    if action not in ("paid", "undo"):  # paid/undo faqat adminga ko'rinadi
-        if not await show_client(order, NOPAY if action == "nopay" else ""):
+    if action not in ("paid", "undo", "nopay"):
+        if not await show_client(order):
             await c.message.reply("⚠️ Mijozga xabar bormadi.")
 
 @router.callback_query(F.data.regexp(r"^(cx|cy|cn):"))
@@ -548,7 +552,7 @@ async def client_decide(c: CallbackQuery):
     if action != "cy":
         await c.answer()
         return await c.message.edit_reply_markup(reply_markup=client_cancel(oid, sure=action == "cx"))
-    mine = lambda o: None if str(o["user_id"]) == str(c.from_user.id) else "Buyurtma topilmadi"
+    mine = lambda o: None if str(o["user_id"]) == str(c.from_user.id) and o.get("tolov") != "Chek yuborildi" else "Buyurtma topilmadi"
     order, err = await asyncio.to_thread(sheets.change, oid, (sheets.NEW,), sheets.CANCEL, "", None, mine)
     if not order:
         await c.message.edit_reply_markup(reply_markup=None)
@@ -643,3 +647,5 @@ async def from_client(m: Message):
     else:
         await bot.send_message(config.ADMIN_CHAT_ID, head + tail)
         await m.copy_to(config.ADMIN_CHAT_ID)
+    try: await m.react([ReactionTypeEmoji(emoji="👌")])  # adminga yetib bordi
+    except Exception: pass
