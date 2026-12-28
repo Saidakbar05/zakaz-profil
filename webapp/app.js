@@ -81,7 +81,7 @@ function checkout() {
     ${mode === "delivery" ? `<textarea id="q" class="field" rows="2" maxlength="300" placeholder="Aniq manzilni kiriting:&#10;tuman, ko‘cha, uy raqami, podyezd">${esc(address)}</textarea>
     <div id="sug"></div><div id="map"></div>
     <button class="outline" data-a="locate">📍 Turgan joyim</button>
-    <div class="note">Uy raqami noto'g'ri chiqsa, yuqoridagi maydonda to'g'rilang.<br>Taksi haqini haydovchiga o'zingiz to'laysiz.</div>` : ""}
+    <div class="note">ℹ️ Uy raqami noto'g'ri chiqsa, yuqoridagi maydonda to'g'rilang.<br><br>🚕 Taksi haqini haydovchiga o'zingiz to'laysiz.</div>` : ""}
     <input id="phone" type="tel" placeholder="Telefon raqamingiz (majburiy)" required value="${esc(phone)}">
     <button class="outline" data-a="contact" id="tgphone" ${hasPhone() ? "hidden" : ""}>Raqamni Telegramdan olish</button>
     <div>Jami: <span class="price">${money(total())}</span></div>
