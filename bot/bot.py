@@ -62,6 +62,14 @@ def taxi_state(o):
     if o["holat"] != sheets.OK: return ""  # yo'lda va yakunda ortiqcha izoh yo'q
     return f", {TAXI.get(o.get('taksi_holat'), '')}"
 
+def yandex_delivery(o):
+    """Yandex Go'ni yetkazish bo'limida, manzil nuqtasi tayyor holda ochadi."""
+    point = coords(str(o.get("lokatsiya", "")))
+    if not point: return []
+    url = ("https://3.redirect.appmetrica.yandex.com/route?vertical=delivery"
+           f"&end-lat={point[0]}&end-lon={point[1]}&appmetrica_tracking_id=1178268795219780156")
+    return [[Btn(text="🚕 Yandex Dostavka", url=url)]]
+
 def map_links(link):
     point = coords(link)
     if not point: return f"🗺 <a href=\"{escape(link)}\">Xaritada ko'rish</a>"
@@ -148,7 +156,7 @@ def client_text(o, note=""):
 
 def client_cancel(oid, sure=False):
     row = ([Btn(text="Ha, bekor qilaman", callback_data=f"cy:{oid}"), Btn(text="Yo'q", callback_data=f"cn:{oid}")]
-           if sure else [Btn(text="❌ Buyurtmani bekor qilish", callback_data=f"cx:{oid}", style="danger")])
+           if sure else [Btn(text="❌ Buyurtmani bekor qilish", callback_data=f"cx:{oid}")])
     return Kb(inline_keyboard=[row])
 
 def client_got(oid, sure=False):
@@ -183,10 +191,10 @@ def payment_row(oid):
 
 def buttons(o):
     oid, state = o["raqam"], o["holat"]
-    cancel = Btn(text="❌ Rad etish", callback_data=f"no:{oid}", style="danger")
+    cancel = Btn(text="❌ Rad etish", callback_data=f"no:{oid}")
     give = Btn(text="📦 Berildi", callback_data=f"give:{oid}")
     if state == sheets.NEW:
-        return Kb(inline_keyboard=[[Btn(text="✅ Tasdiqlash", callback_data=f"ok:{oid}", style="success"), cancel]])
+        return Kb(inline_keyboard=[[Btn(text="✅ Tasdiqlash", callback_data=f"ok:{oid}"), cancel]])
     if state == sheets.ROAD:
         done = [Btn(text="✅ Yetib bordi, yopish", callback_data=f"done:{oid}")]
         if o.get("kuzatuv"): return Kb(inline_keyboard=[done])
@@ -207,7 +215,7 @@ def buttons(o):
         if answer == "Rozi": first = [give, undo]
         elif answer == "Yuborildi": first = [undo]  # mijoz javobi kutilmoqda
         else: first = [Btn(text="🚕 Taksi narxi", callback_data=f"price:{oid}"), undo]
-        return Kb(inline_keyboard=[first] + ([] if o.get("sorov") == "ok" or exact(o) else [[address]]))
+        return Kb(inline_keyboard=yandex_delivery(o) + [first] + ([] if o.get("sorov") == "ok" or exact(o) else [[address]]))
     if not taxi:
         rows = [payment_row(oid)]
     else:

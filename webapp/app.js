@@ -126,8 +126,8 @@ function showMap() {
   if (!$("#map") || !window.L) return;
   map = L.map("map").setView(point || [41.311, 69.279], point ? 17 : 13);
   map.attributionControl.setPrefix(false);
-  L.tileLayer("https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png?key=cb1_5w26_1_e99e7cd7147328198e56dadb", {
-    maxZoom: 20, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attribution/">CARTO</a>'}).addTo(map);
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+    {maxNativeZoom: 18, maxZoom: 19, attribution: "© OpenStreetMap"}).addTo(map);
   if (point) { const typed = address; place(L.latLng(point), false, placeName); address = typed; $("#q").value = typed; }
   map.on("click", e => { $("#sug").innerHTML = ""; place(e.latlng); });
 }
