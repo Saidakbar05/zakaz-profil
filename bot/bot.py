@@ -219,7 +219,7 @@ def buttons(o):
         rows = [payment_row(oid)]
     else:
         rows = [payment_row(oid)] + ([] if o.get("sorov") == "ok" or exact(o) else [[address]])
-    rows.append([Btn(text="↩️ Orqaga", callback_data=f"back:{oid}")])
+        rows.append([Btn(text="↩️ Orqaga", callback_data=f"back:{oid}")])
     return Kb(inline_keyboard=rows)
 
 async def drop(chat, msg_id):
