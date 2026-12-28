@@ -81,8 +81,7 @@ function checkout() {
     ${mode === "delivery" ? `<textarea id="q" class="field" rows="2" maxlength="300" placeholder="Aniq manzilni kiriting:&#10;tuman, ko‘cha, uy raqami, podyezd">${esc(address)}</textarea>
     <div id="sug"></div><div id="map"></div>
     <button class="outline" data-a="locate">📍 Turgan joyim</button>
-    <small>Uy raqami noto'g'ri chiqsa, yuqoridagi maydonda to'g'rilang.</small>
-    <small>Taksi haqini haydovchiga o'zingiz to'laysiz.</small>` : ""}
+    <div class="note">Uy raqami noto'g'ri chiqsa, yuqoridagi maydonda to'g'rilang.<br>Taksi haqini haydovchiga o'zingiz to'laysiz.</div>` : ""}
     <input id="phone" type="tel" placeholder="Telefon raqamingiz (majburiy)" required value="${esc(phone)}">
     <button class="outline" data-a="contact" id="tgphone" ${hasPhone() ? "hidden" : ""}>Raqamni Telegramdan olish</button>
     <div>Jami: <span class="price">${money(total())}</span></div>
@@ -105,7 +104,8 @@ function fromYandex(data) {
 }
 function fromOsm({geometry, properties: p}) {
   const [lon, lat] = geometry.coordinates, road = p.street ? `${p.street} ${p.housenumber || ""}`.trim() : p.name || p.district;
-  return {at: [lat, lon], name: [road, p.postcode, p.city || p.county].filter(Boolean).join(", "),
+  return {at: [lat, lon], house: !!p.housenumber, title: p.name || "",
+    name: [road, p.postcode, p.city || p.county].filter(Boolean).join(", "),
     mark: p.street && p.name && p.name !== p.street ? p.name : ""};
 }
 const yandexGeocode = q => json(`https://geocode-maps.yandex.ru/v1/?apikey=${GEOCODER_KEY}&format=json&lang=uz_UZ&results=1&${q}`).then(fromYandex);
@@ -150,10 +150,12 @@ function setName(name, mark = "") {
   placeName = name.slice(0, 200); autoMark = mark; address = mark ? `${placeName}, ${mark}` : placeName;
   if ($("#q")) $("#q").value = address;
 }
+// To'la qizil pin, uchi tanlangan nuqtada turadi
+const PIN = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="34" height="44" viewBox="0 0 34 44"><path d="M17 1C8 1 1 8 1 17c0 11 16 26 16 26s16-15 16-26C33 8 26 1 17 1z" fill="#e11d2a" stroke="#fff" stroke-width="2"/></svg>');
 function pin(zoom) {
   if (!map || !point) return;
   if (marker) marker.geometry.setCoordinates(point);
-  else { marker = new ymaps.Placemark(point, {}, {preset: "islands#redIcon"}); map.geoObjects.add(marker); }
+  else { marker = new ymaps.Placemark(point, {}, {iconLayout: "default#image", iconImageHref: PIN, iconImageSize: [34, 44], iconImageOffset: [-17, -43]}); map.geoObjects.add(marker); }
   if (zoom) map.setCenter(point, 17);
 }
 function place(at, zoom, name, mark) {
@@ -235,8 +237,13 @@ const actions = {
     if (!r && f.uri) r = await yandexGeocode(`uri=${encodeURIComponent(f.uri)}`).catch(() => null);
     if (!r) r = await mapGeocode(f.value || f.label).catch(() => null);
     if (!r) throw Error("Bu joy topilmadi. Xaritada belgilang.");
-    const full = r.house || f.found ? r : await reverse(r.at).catch(() => null) || r;
-    const mark = f.found ? r.mark : full.name.toLowerCase().includes(f.title.toLowerCase()) ? "" : f.title;
+    let full = r;
+    if (!r.house) {  // uy raqami yo'q: nuqtadan qayta so'raymiz, topilmasa tanlangan nom qoladi
+      const back = await reverse(r.at).catch(() => null);
+      if (back?.house) full = back;
+    }
+    const title = f.title || r.mark || r.title || "";
+    const mark = f.found && full === r ? r.mark : full.name.toLowerCase().includes(title.toLowerCase()) ? "" : title;
     $("#sug").innerHTML = ""; place(r.at, true, full.name, mark);
   },
   close: () => tg.close(),
