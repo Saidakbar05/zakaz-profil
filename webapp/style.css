@@ -33,6 +33,6 @@ textarea{width:100%;resize:vertical;background:var(--bg)}
 .done{text-align:center;padding:70px 0}.done div{font-size:72px}
 .field,#phone{width:100%;background:var(--bg);border:1.5px solid var(--accent);border-radius:12px;padding:12px}
 #map{height:340px;overflow:hidden}
-#sug button{border-left:4px solid #f59e0b;background:#f59e0b1f}.leaflet-control-attribution{font-size:9px}
+#sug button{border-left:4px solid var(--accent);background:var(--bg)}.leaflet-control-attribution{font-size:9px}
 #map [class*="-copyrights-pane"]{zoom:.75}
-.note{border-left:4px solid #f59e0b;background:#f59e0b1f;border-radius:12px;padding:10px 12px;font-size:14px}
+.note{border-left:4px solid var(--accent);background:var(--bg);border-radius:12px;padding:10px 12px;font-size:14px}

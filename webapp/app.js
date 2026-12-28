@@ -128,12 +128,25 @@ async function reverse([lat, lon]) {
   const f = (await json(`https://photon.komoot.io/reverse?lang=default&lat=${lat}&lon=${lon}`)).features[0];
   return f && fromOsm(f);
 }
+// "Kurslar · Toshkent, Bunyodkor shoh ko'chasi, 3" -> "Bunyodkor shoh ko'chasi 3, Toshkent"
+function tidy(subtitle = "") {
+  const text = subtitle.split(/[·•∙]/)[1]?.trim();
+  if (!text) return "";
+  let parts = text.split(",").map(x => x.trim()), city = "";
+  if (/^(Toshkent|Ташкент)$/i.test(parts[0])) city = parts.shift();
+  if (parts.length > 1 && /^\d+\S*$/.test(parts.at(-1))) {
+    const house = parts.pop();
+    parts.push(`${parts.pop()} ${house}`);
+    parts = [parts.at(-1)];  // ko'cha va uy bor, tuman shart emas
+  }
+  return [...parts, city].filter(Boolean).join(", ");
+}
 async function suggest(text) {
   yandexError = "";
   if (USE_YANDEX_ADDRESS) {
     try {  // o'zbekcha variantlar
       const d = await json(`https://suggest-maps.yandex.ru/v1/suggest?apikey=${SUGGEST_KEY}&text=${encodeURIComponent(text)}&lang=uz&ll=69.28,41.31&spn=1.5,1.5&results=5&print_address=1&attrs=uri`);
-      const found = (d.results || []).filter(x => x.uri).map(x => ({label: [x.title.text, x.subtitle?.text].filter(Boolean).join(", "), title: x.title.text, uri: x.uri}));
+      const found = (d.results || []).filter(x => x.uri).map(x => ({label: [x.title.text, x.subtitle?.text].filter(Boolean).join(", "), title: x.title.text, addr: tidy(x.subtitle?.text), uri: x.uri}));
       if (found.length) return found;
     } catch (e) { yandexError = `Yandex o'zbekcha qidiruvi: ${reason(e)}`; }
     try {
@@ -198,7 +211,7 @@ function showMap() {
 }
 // Mijoz manzilni o'zi to'g'rilagan bo'lsa, o'sha matn ketadi
 const sent = () => address.startsWith(placeName)
-  ? {place: placeName, address: address.slice(placeName.length).replace(autoMark, "").replace(/^[\s,]+/, "")}
+  ? {place: placeName, address: address.slice(placeName.length).replace(/^[\s,]+/, "")}
   : {place: address.slice(0, 300), address: address.slice(0, 300)};
 async function orders() {
   const names = {"Yangi": "⏳ Kutilmoqda", "Tasdiqlandi": "✅ Tasdiqlandi", "Yo'lda": "🚕 Yo'lda", "Berildi": "✅ Yakunlandi", "Bekor qilindi": "❌ Bekor qilindi"};
@@ -237,8 +250,8 @@ const actions = {
     if (!r && f.uri) r = await yandexGeocode(`uri=${encodeURIComponent(f.uri)}`).catch(() => null);
     if (!r) r = await mapGeocode(f.value || f.label).catch(() => null);
     if (!r) throw Error("Bu joy topilmadi. Xaritada belgilang.");
-    let full = r;
-    if (!r.house) {  // uy raqami yo'q: nuqtadan qayta so'raymiz, topilmasa tanlangan nom qoladi
+    let full = f.addr ? {name: f.addr, house: /\d/.test(f.addr)} : r;  // ro'yxatda ko'ringan manzil ustun
+    if (!full.house) {  // uy raqami yo'q: nuqtadan qayta so'raymiz, topilmasa tanlangan nom qoladi
       const back = await reverse(r.at).catch(() => null);
       if (back?.house) full = back;
     }
