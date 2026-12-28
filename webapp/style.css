@@ -34,3 +34,4 @@ textarea{width:100%;resize:vertical;background:var(--bg)}
 .field,#phone{width:100%;background:var(--bg);border:1.5px solid var(--accent);border-radius:12px;padding:12px}
 #map{height:340px;overflow:hidden}
 #sug button{border-left:4px solid #f59e0b;background:#f59e0b1f}.leaflet-control-attribution{font-size:9px}
+#map [class*="-copyrights-pane"]{zoom:.75}
