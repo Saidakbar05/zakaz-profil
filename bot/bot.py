@@ -81,7 +81,7 @@ def address_lines(o):
     full, note = str(o.get("xarita_manzil") or ""), str(o.get("manzil") or "")
     lines = [box(full)] if full else []
     if o.get("lokatsiya"): lines.append(map_links(str(o["lokatsiya"])))
-    if note: lines.append(f"Mo'ljal: {escape(note)}" if full else f"📍 {escape(note)}")
+    if note and note != full: lines.append(f"Mo'ljal: {escape(note)}" if full else f"📍 {escape(note)}")
     return "\n".join(lines)
 
 def taxi_lines(o):

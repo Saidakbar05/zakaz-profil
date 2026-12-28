@@ -69,6 +69,8 @@ def my_orders(user=Depends(current_user)):
 async def new_order(n: NewOrder, user=Depends(current_user)):
     order = await asyncio.to_thread(create_order, n.order_id, user, n.cart, n.phone, n.mode, n.address,
                             (n.lat, n.lon) if n.lat is not None and n.lon is not None else None, n.place)
+    if n.place and n.lat is not None and n.lon is not None:  # mijoz tasdiqlagan manzil, faqat xotirada
+        tg.addresses[(round(n.lat, 6), round(n.lon, 6))] = n.place
     task = asyncio.create_task(notify())  # mijoz botdagi xabarlarni kutib turmaydi
     background.add(task); task.add_done_callback(background.discard)
     return {"raqam": order["raqam"]}

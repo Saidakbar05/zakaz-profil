@@ -81,6 +81,7 @@ function checkout() {
     ${mode === "delivery" ? `<textarea id="q" class="field" rows="2" maxlength="300" placeholder="Aniq manzilni kiriting:&#10;tuman, ko‘cha, uy raqami, podyezd">${esc(address)}</textarea>
     <div id="sug"></div><div id="map"></div>
     <button class="outline" data-a="locate">📍 Turgan joyim</button>
+    <small>Uy raqami noto'g'ri chiqsa, yuqoridagi maydonda to'g'rilang.</small>
     <small>Taksi haqini haydovchiga o'zingiz to'laysiz.</small>` : ""}
     <input id="phone" type="tel" placeholder="Telefon raqamingiz (majburiy)" required value="${esc(phone)}">
     <button class="outline" data-a="contact" id="tgphone" ${hasPhone() ? "hidden" : ""}>Raqamni Telegramdan olish</button>
@@ -92,6 +93,7 @@ function checkout() {
 const USE_YANDEX_ADDRESS = true;
 const GEOCODER_KEY = "e25c40d8-a82b-4bf5-8a86-d440a4515d00", SUGGEST_KEY = "49ca6de5-e21b-475e-8ed0-ea09ebca2208";
 const json = async url => { const r = await fetch(url); if (!r.ok) throw Error(r.status); return r.json(); };
+let yandexError = "";
 
 function fromYandex(data) {
   const g = data.response.GeoObjectCollection.featureMember[0]?.GeoObject;
@@ -116,7 +118,7 @@ async function suggest(text) {
   if (USE_YANDEX_ADDRESS) try {
     const d = await json(`https://suggest-maps.yandex.ru/v1/suggest?apikey=${SUGGEST_KEY}&text=${encodeURIComponent(text)}&lang=uz&ll=69.28,41.31&spn=1.5,1.5&results=5&print_address=1&attrs=uri`);
     return (d.results || []).filter(x => x.uri).map(x => ({label: [x.title.text, x.subtitle?.text].filter(Boolean).join(", "), title: x.title.text, uri: x.uri}));
-  } catch {}
+  } catch (e) { yandexError = `Yandex qidiruvi ishlamadi (${e.message}), bepul xarita ishlatildi.`; }
   const d = await json(`https://photon.komoot.io/api/?q=${encodeURIComponent(text)}&lat=41.31&lon=69.28&limit=5&lang=default&bbox=55.9,37.1,73.2,45.6`);
   return d.features.map(f => { const r = fromOsm(f); return {label: [r.mark, r.name].filter(Boolean).join(", "), found: r}; });
 }
@@ -141,8 +143,10 @@ function search(text) {
   clearTimeout(searchTimer);
   address = text; orderId = null;
   if (point && placeName && text.startsWith(placeName)) return $("#sug").innerHTML = "";  // tanlangan joyga uy/podyezd qo'shildi
-  point = null; placeName = "";
-  if (marker) { map.geoObjects.remove(marker); marker = null; }
+  if (!(point && placeName && text.includes(placeName.split(/[ ,]/)[0]))) {  // shunchaki to'g'rilash emas
+    point = null; placeName = "";
+    if (marker) { map.geoObjects.remove(marker); marker = null; }
+  }
   if (text.trim().length < 3) return $("#sug").innerHTML = "";
   searchTimer = setTimeout(async () => {
     try {
@@ -150,6 +154,7 @@ function search(text) {
       if ($("#q")?.value !== text) return;
       $("#sug").innerHTML = (results = found).map((f, i) => `<button data-a="pick" data-id="${i}">${esc(f.label)}</button>`).join("")
         || "<small>Topilmadi. Xaritada o'zingiz belgilang.</small>";
+      if (yandexError) $("#sug").innerHTML += `<small>${esc(yandexError)}</small>`;
     } catch { $("#sug").innerHTML = "<small>Qidiruv ishlamadi. Xaritada belgilang.</small>"; }
   }, 600);
 }
@@ -160,12 +165,16 @@ function showMap() {
   if (!window.ymaps) return box.textContent = "Xarita yuklanmadi. Internetni tekshirib, ilovani qayta oching.";
   ymaps.ready(() => {
     if (map || $("#map") !== box) return;
-    map = new ymaps.Map(box, {center: point || [41.311, 69.279], zoom: point ? 17 : 13, controls: ["zoomControl"]});
+    map = new ymaps.Map(box, {center: point || [41.311, 69.279], zoom: point ? 17 : 13, controls: ["zoomControl"]}, {suppressMapOpenBlock: true, yandexMapDisablePoiInteractivity: true});
     map.events.add("click", e => { $("#sug").innerHTML = ""; place(e.get("coords")); });
     pin();
     if (point && !placeName) place(point);
   });
 }
+// Mijoz manzilni o'zi to'g'rilagan bo'lsa, o'sha matn ketadi
+const sent = () => address.startsWith(placeName)
+  ? {place: placeName, address: address.slice(placeName.length).replace(autoMark, "").replace(/^[\s,]+/, "")}
+  : {place: address.slice(0, 300), address: address.slice(0, 300)};
 async function orders() {
   const names = {"Yangi": "⏳ Kutilmoqda", "Tasdiqlandi": "✅ Tasdiqlandi", "Yo'lda": "🚕 Yo'lda", "Berildi": "✅ Yakunlandi", "Bekor qilindi": "❌ Bekor qilindi"};
   const list = await api("/api/orders");
@@ -221,7 +230,7 @@ const actions = {
     const hex = [...crypto.getRandomValues(new Uint8Array(3))].map(b => b.toString(16).padStart(2, "0")).join("").toUpperCase();
     orderId ||= `MX-${new Date(Date.now() + 5 * 36e5).toISOString().slice(2, 10).replaceAll("-", "")}-${hex}`;
     toast("⏳ Buyurtma yuborilmoqda...", 1500);
-    const made = await api("/api/orders", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({order_id: orderId, cart, phone, mode, address: address.slice(placeName.length).replace(autoMark, "").replace(/^[\s,]+/, ""), lat: point?.[0], lon: point?.[1], place: placeName})});
+    const made = await api("/api/orders", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({order_id: orderId, cart, phone, mode, ...sent(), lat: point?.[0], lon: point?.[1]})});
     if (mode === "delivery") try { localStorage.setItem("place", JSON.stringify({point})); } catch {}
     cart = {}; save();
     screen("done", `<div class="done"><div>✅</div><h2>Buyurtma jo'natildi</h2><b>${esc(made.raqam)}</b><p>Qolgan ma'lumotlar bot chatida.</p><button class="main" data-a="close">Yopish</button></div>`);
