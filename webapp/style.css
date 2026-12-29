@@ -34,7 +34,8 @@ textarea{width:100%;resize:vertical;background:var(--bg)}
 .field,#phone{width:100%;background:var(--bg);border:1.5px solid var(--accent);border-radius:12px;padding:12px}
 #map{height:340px;overflow:hidden}
 #sug button{border-left:4px solid var(--accent);background:var(--bg)}.leaflet-control-attribution{font-size:9px}
+
 #map [class*="-copyrights-pane"]{zoom:.75}
 .note{border:1px solid #eab30866;background:#eab3081a;border-radius:12px;padding:10px 12px;font-size:14px}
 #map{position:relative}
-#map::after{content:"METROX PROFILE";position:absolute;top:10px;right:10px;z-index:1000;background:#151719;color:#cdb68a;font-weight:800;font-size:12px;letter-spacing:2px;padding:6px 10px;border-radius:8px;pointer-events:none}
+#map::after{content:"METROX PROFILE";position:absolute;top:8px;left:10px;z-index:1000;color:#151719;font-weight:800;font-size:10px;letter-spacing:1px;text-shadow:0 0 3px #fff,0 0 3px #fff;pointer-events:none}
