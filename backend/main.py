@@ -15,6 +15,13 @@ CACHE = Path("cache"); CACHE.mkdir(exist_ok=True)
 
 background = set()
 
+def local_photos(product_id):
+    """webapp/img/<id>_<tartib>.jpg fayllari: botga bog'liq emas."""
+    found, pid = [], str(product_id)
+    while pid.isdigit() and (WEB / "img" / f"{pid}_{len(found)}.jpg").exists():
+        found.append(WEB / "img" / f"{pid}_{len(found)}.jpg")
+    return found
+
 async def notify():
     try: await tg.notify_pending()
     except Exception: logging.exception("Adminga yuborilmadi")
@@ -49,7 +56,7 @@ class NewOrder(BaseModel):
 @app.get("/api/products")
 def get_products(user=Depends(current_user)):
     return [{k: v for k, v in p.items() if k not in ("photo_file_id", "photo_url", "stock_qty", "sotildi")}
-            | {"photos": len(sheets.photo_ids(p)), "price": sheets.num(p["price"])}
+            | {"photos": (len(local_photos(p["id"])) or len(sheets.photo_ids(p))), "price": sheets.num(p["price"])}
             for p in sheets.products() if p["status"] != "hidden" and p["id"] != ""]
 
 def mine(user):
@@ -85,6 +92,9 @@ def call(p: str = Query(pattern=r"^\d{9,15}$")):
 
 @app.get("/img/{product_id}")
 async def image(product_id: str, n: int = 0):
+    local = local_photos(product_id)
+    if local:
+        return FileResponse(local[n]) if 0 <= n < len(local) else Response(status_code=404)
     items = await asyncio.to_thread(sheets.products)
     p = next((p for p in items if str(p["id"]) == product_id), {})
     ids = sheets.photo_ids(p)
