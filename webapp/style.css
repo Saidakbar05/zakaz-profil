@@ -39,3 +39,5 @@ textarea{width:100%;resize:vertical;background:var(--bg)}
 .note{border:1px solid #eab30866;background:#eab3081a;border-radius:12px;padding:10px 12px;font-size:14px}
 #map{position:relative}
 #map::after{content:"METROX PROFILE";position:absolute;top:8px;left:10px;z-index:1000;color:#151719;font-weight:800;font-size:10px;letter-spacing:1px;text-shadow:0 0 3px #fff,0 0 3px #fff;pointer-events:none}
+
+.pre{font-size:12px;font-weight:600;white-space:nowrap;color:#d97706}

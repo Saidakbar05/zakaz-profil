@@ -35,7 +35,7 @@ def create_order(oid, user, cart, phone, mode="pickup", address="", point=None, 
             price = sheets.num(p["price"])
             items.append({"id": pid, "name": p["name_short"], "qty": qty, "unit": p["unit"],
                           "price": price, "sum": round(price * qty),
-                          **({"preorder": True} if sheets.is_on(p.get("preorder", "")) else {})})
+                          **({"preorder": True} if sheets.is_pre(p) else {})})
         if not items: raise HTTPException(400, "Savat bo'sh")
         lines = "\n".join(f"• {i['name']}: {i['qty']:g} {i['unit']} = {format(i['sum'], ',').replace(',', ' ')}" for i in items)
         used = [str(o["raqam"]) for o in orders + sheets.rows("Savdo")]

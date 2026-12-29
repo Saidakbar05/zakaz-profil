@@ -4,7 +4,7 @@ import gspread, requests
 from . import config
 
 HEADERS = {
- "Products": "id category name_short description price unit step_qty pack_info status photo_file_id photo_url sotildi stock_qty preorder",
+ "Products": "id category name_short description price unit step_qty pack_info status photo_file_id photo_url sotildi stock_qty",
  "Buyurtmalar": "sana raqam mijoz telefon tovarlar jami holat user_id username items_json admin_id yangilandi admin_xabar yetkazish manzil tolov kalit mijoz_msg admin_msg chek taksi taksi_holat lokatsiya sorov sorov_msg xarita_manzil kuzatuv admin_chek_msg admin_chat",
  "Mavzular": "user_id mijoz chat_id thread_id kutish savol_msg",
  "Savdo": "sana raqam product_id tovar miqdor birlik narx summa",
@@ -49,7 +49,7 @@ def sheet(title):
 
 WIDTHS = {
  "Products": {"id": 50, "category": 220, "name_short": 260, "description": 360, "price": 100, "unit": 60,
-              "step_qty": 70, "pack_info": 150, "status": 90, "sotildi": 90, "stock_qty": 90, "preorder": 90},
+              "step_qty": 70, "pack_info": 150, "status": 90, "sotildi": 90, "stock_qty": 90},
  "Buyurtmalar": {"sana": 140, "raqam": 150, "mijoz": 120, "telefon": 130, "tovarlar": 340, "jami": 110, "holat": 120,
                     "yetkazish": 120, "manzil": 260, "tolov": 130},
  "Savdo": {"sana": 140, "raqam": 160, "product_id": 90, "tovar": 260, "miqdor": 100, "birlik": 90, "narx": 110, "summa": 120},
@@ -59,8 +59,10 @@ LIGHT = {"red": 0.89, "green": 0.93, "blue": 0.98}
 COLORS = {"Yangi": (1, 0.93, 0.7), "Tasdiqlandi": (0.8, 0.89, 1), "Berildi": (0.83, 0.94, 0.82), "Yo'lda": (0.91, 0.84, 0.97),
           "Bekor qilindi": (0.97, 0.82, 0.82)}
 
-def is_on(v):
-    return str(v).strip().lower() in ("ha", "1", "1.0", "true", "yes")
+def is_pre(p):
+    return str(p.get("status", "")).strip().lower() == "preorder"
+
+STATUS = {"active": (0.83, 0.94, 0.82), "preorder": (1, 0.93, 0.6), "hidden": (0.97, 0.78, 0.78)}
 
 def parse_sales(grid):
     """Aralashgan Savdo varag'idan hamma savdolarni yig'adi (A:H yoki E:L da turgan bo'lsa ham)."""
@@ -80,6 +82,15 @@ def repair():
         head = tabs["Products"].row_values(1)
         if head and "id" not in head and num(head[0]) > 0:
             tabs["Products"].update_acell("A1", "id")
+    if "Products" in tabs:  # eski "preorder" ustuni status ichiga ko'chadi
+        ws = tabs["Products"]
+        head = ws.row_values(1)
+        if "preorder" in head:
+            k = head.index("preorder")
+            for i, r in enumerate(ws.get_all_values()[1:], 2):
+                if len(r) > k and r[k].strip().lower() == "ha" and r[head.index("status")] != "hidden":
+                    ws.update_cell(i, head.index("status") + 1, "preorder")
+            ws.delete_columns(k + 1)
     ws = tabs.get("Savdo")
     if not ws or ws.row_values(1)[:8] == SALE: return
     data = parse_sales(ws.get_all_values(value_render_option="UNFORMATTED_VALUE"))
@@ -141,10 +152,15 @@ def tidy():
                         {"startColumnIndex": head.index("id"), "endColumnIndex": head.index("id") + 1}):
                 reqs.append({"addProtectedRange": {"protectedRange": {"range": {"sheetId": ws.id, **rng},
                              "warningOnly": True}}})
-        if title == "Buyurtmalar":
+        if title in ("Products", "Buyurtmalar"):
             reqs += [{"deleteConditionalFormatRule": {"sheetId": ws.id, "index": 0}}] * len(m.get("conditionalFormats", []))
-            k = head.index("holat")
-            for text, (r, g, b) in COLORS.items():
+            colors, column = (COLORS, "holat") if title == "Buyurtmalar" else (STATUS, "status")
+            k = head.index(column)
+            if title == "Products":  # ro'yxatdan tanlanadi
+                reqs.append({"setDataValidation": {"range": {"sheetId": ws.id, "startRowIndex": 1,
+                    "startColumnIndex": k, "endColumnIndex": k + 1}, "rule": {"showCustomUi": True, "strict": True,
+                    "condition": {"type": "ONE_OF_LIST", "values": [{"userEnteredValue": v} for v in STATUS]}}}})
+            for text, (r, g, b) in colors.items():
                 reqs.append({"addConditionalFormatRule": {"index": 0, "rule": {
                     "ranges": [{"sheetId": ws.id, "startRowIndex": 1, "startColumnIndex": k, "endColumnIndex": k + 1}],
                     "booleanRule": {"condition": {"type": "TEXT_EQ", "values": [{"userEnteredValue": text}]},
@@ -206,7 +222,7 @@ def report(force=False):
         for i, p in enumerate(prods, 1):
             qty = sold.get(p["name_short"], 0)
             if num(p["sotildi"]) != qty: reqs.append(_update(pws, i, head.index("sotildi"), qty))
-            if is_on(p["preorder"]) and str(p["stock_qty"]) not in ("0", "0.0"):
+            if is_pre(p) and str(p["stock_qty"]) not in ("0", "0.0"):
                 reqs.append(_update(pws, i, head.index("stock_qty"), 0))
         if reqs: book().batch_update({"requests": reqs})
     retry(f)

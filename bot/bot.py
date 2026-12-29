@@ -34,7 +34,7 @@ def items_text(o):
     for n, i in enumerate(items, 1):
         block = (f"<b>{n}. {escape(str(i['name']))}</b>\n\u2003\u2003{i['qty']:g} {escape(str(i['unit']))} × "
                  f"{money(i['price'])} = {money(i['sum'])}"
-                 + ("\n\u2003\u2003⏳ Oldindan buyurtma" if i.get("preorder") else ""))
+                 + ("\n\u2003\u2003Oldindan buyurtma" if i.get("preorder") else ""))
         size += len(block)
         if size > 2500:
             blocks.append(f"… va yana {len(items) - n + 1} ta tovar (to'liq ro'yxat mini appda)")
@@ -506,7 +506,7 @@ async def clear_photos(m: Message, command: CommandObject):
 STOCK_ASK = "➕ Stock"
 
 def product_card(p):
-    on = sheets.is_on(p.get("preorder", ""))
+    on = sheets.is_pre(p)
     text = (f"<b>{escape(str(p['name_short']))}</b>\nQoldiq: {sheets.num(p.get('stock_qty')):g} {escape(str(p['unit']))}\n"
             f"Sotildi: {sheets.num(p.get('sotildi')):g}\nPreorder: {'yoqilgan' if on else 'o‘chiq'}")
     return text, Kb(inline_keyboard=[
@@ -516,7 +516,7 @@ def product_card(p):
 
 async def product_list():
     items = await asyncio.to_thread(sheets.products, True)
-    return Kb(inline_keyboard=[[Btn(text=("⏳ " if sheets.is_on(p.get("preorder", "")) else "") + str(p["name_short"])[:60],
+    return Kb(inline_keyboard=[[Btn(text=("[preorder] " if sheets.is_pre(p) else "") + str(p["name_short"])[:60],
                                     callback_data=f"tv:{p['id']}")] for p in items if p["name_short"]])
 
 async def find_product(pid):
@@ -538,9 +538,10 @@ async def product_tools(c: CallbackQuery):
         return await c.message.answer(f"{STOCK_ASK} [{pid}] {p['name_short']}\nNechta qo'shildi? (kamaytirish: -5)",
                                       reply_markup=ForceReply())
     if action == "tp":
-        value = "" if sheets.is_on(p.get("preorder", "")) else "ha"
-        await asyncio.to_thread(sheets.set_product, pid, "preorder", value)
-        if value: await asyncio.to_thread(sheets.set_product, pid, "stock_qty", 0)
+        if p["status"] == "hidden": return await c.message.answer("Tovar yashirilgan (hidden).")
+        value = "active" if sheets.is_pre(p) else "preorder"
+        await asyncio.to_thread(sheets.set_product, pid, "status", value)
+        if value == "preorder": await asyncio.to_thread(sheets.set_product, pid, "stock_qty", 0)
         sheets.dirty = True
         p = await find_product(pid)
     text, kb = product_card(p)
@@ -554,7 +555,7 @@ async def stock_answer(m: Message):
     if qty is None or not -1e6 < qty < 1e6:
         return await m.answer("Faqat son yozing. Qaytadan ➕ Stock tugmasini bosing.")
     p = await find_product(pid)
-    if p and sheets.is_on(p.get("preorder", "")):
+    if p and sheets.is_pre(p):
         return await m.answer("Avval preorderni o'chiring, keyin stock qo'shing.")
     total = await asyncio.to_thread(sheets.add_stock, pid, qty)
     if total is None: return await m.answer("Tovar topilmadi")

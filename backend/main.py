@@ -59,7 +59,7 @@ class NewOrder(BaseModel):
 def get_products(user=Depends(current_user)):
     return [{k: v for k, v in p.items() if k not in ("photo_file_id", "photo_url", "stock_qty", "sotildi")}
             | {"photos": (len(local_photos(p["id"])) or len(sheets.photo_ids(p))), "price": sheets.num(p["price"]),
-               "preorder": sheets.is_on(p.get("preorder", ""))}
+               "preorder": sheets.is_pre(p)}
             for p in sheets.products() if p["status"] != "hidden" and p["id"] != ""]
 
 def mine(user):
