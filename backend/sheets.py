@@ -5,7 +5,8 @@ from . import config
 
 HEADERS = {
  "Products": "id category name_short description price unit step_qty pack_info status photo_file_id photo_url sotildi",
- "Buyurtmalar": "sana raqam mijoz telefon tovarlar jami holat user_id username items_json admin_id yangilandi admin_xabar yetkazish manzil tolov kalit mijoz_msg admin_msg chek taksi taksi_holat lokatsiya sorov sorov_msg xarita_manzil kuzatuv admin_chek_msg",
+ "Buyurtmalar": "sana raqam mijoz telefon tovarlar jami holat user_id username items_json admin_id yangilandi admin_xabar yetkazish manzil tolov kalit mijoz_msg admin_msg chek taksi taksi_holat lokatsiya sorov sorov_msg xarita_manzil kuzatuv admin_chek_msg admin_chat",
+ "Mavzular": "user_id mijoz chat_id thread_id kutish savol_msg",
  "Savdo": "sana raqam product_id tovar miqdor birlik narx summa",
 }
 NEW, OK, ROAD, DONE, CANCEL = "Yangi", "Tasdiqlandi", "Yo'lda", "Berildi", "Bekor qilindi"
@@ -250,3 +251,35 @@ def set_product(product_id, column, value):
     ok = retry(f)
     products(fresh=True)
     return ok
+
+_topics = None  # Mavzular varag'ining xotiradagi nusxasi
+
+def topics():
+    """user_id -> mavzu qatori (row - jadvaldagi haqiqiy qator raqami)."""
+    global _topics
+    with lock:
+        if _topics is None:
+            data = retry(lambda: sheet("Mavzular").get_all_records(value_render_option="UNFORMATTED_VALUE"))
+            _topics = {str(t["user_id"]): t | {"row": i} for i, t in enumerate(data, 2) if t["user_id"] != ""}
+        return _topics
+
+def get_topic(user_id):
+    return topics().get(str(user_id))
+
+def topic_by_thread(chat_id, thread_id):
+    return next((t for t in topics().values()
+                 if str(t["chat_id"]) == str(chat_id) and str(t["thread_id"]) == str(thread_id)), None)
+
+def save_topic(user_id, values):
+    global _topics
+    def f():
+        global _topics
+        _topics = None
+        old, head = get_topic(user_id), header("Mavzular")
+        if old:
+            ws = sheet("Mavzular")
+            book().batch_update({"requests": [_update(ws, old["row"] - 1, head.index(k), v) for k, v in values.items()]})
+        else:
+            append("Mavzular", {"user_id": user_id, **values})
+        _topics = None
+    retry(f)
