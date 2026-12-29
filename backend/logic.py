@@ -34,7 +34,8 @@ def create_order(oid, user, cart, phone, mode="pickup", address="", point=None, 
                 raise HTTPException(400, f"Miqdor xato: {p['name_short']}")
             price = sheets.num(p["price"])
             items.append({"id": pid, "name": p["name_short"], "qty": qty, "unit": p["unit"],
-                          "price": price, "sum": round(price * qty)})
+                          "price": price, "sum": round(price * qty),
+                          **({"preorder": True} if sheets.is_on(p.get("preorder", "")) else {})})
         if not items: raise HTTPException(400, "Savat bo'sh")
         lines = "\n".join(f"• {i['name']}: {i['qty']:g} {i['unit']} = {format(i['sum'], ',').replace(',', ' ')}" for i in items)
         used = [str(o["raqam"]) for o in orders + sheets.rows("Savdo")]
@@ -47,5 +48,6 @@ def create_order(oid, user, cart, phone, mode="pickup", address="", point=None, 
                  "user_id": user["id"], "username": user.get("username", ""),
                  "items_json": json.dumps(items, ensure_ascii=False)}
         sheets.append("Buyurtmalar", order)
+        sheets.dirty = True
         return order
     return sheets.retry(f)

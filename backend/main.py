@@ -30,6 +30,8 @@ async def watcher():
     while True:
         try: await tg.notify_pending()  # adminga yetmagan zakazlarni qayta yuboradi
         except Exception: logging.exception("watcher")
+        try: await asyncio.to_thread(sheets.report)
+        except Exception: logging.exception("Hisobot yangilanmadi")
         await asyncio.sleep(60)
 
 @asynccontextmanager
@@ -56,7 +58,8 @@ class NewOrder(BaseModel):
 @app.get("/api/products")
 def get_products(user=Depends(current_user)):
     return [{k: v for k, v in p.items() if k not in ("photo_file_id", "photo_url", "stock_qty", "sotildi")}
-            | {"photos": (len(local_photos(p["id"])) or len(sheets.photo_ids(p))), "price": sheets.num(p["price"])}
+            | {"photos": (len(local_photos(p["id"])) or len(sheets.photo_ids(p))), "price": sheets.num(p["price"]),
+               "preorder": sheets.is_on(p.get("preorder", ""))}
             for p in sheets.products() if p["status"] != "hidden" and p["id"] != ""]
 
 def mine(user):

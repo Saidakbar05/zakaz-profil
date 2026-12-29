@@ -7,7 +7,7 @@ from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import Command, CommandObject, CommandStart
 from aiogram.types import (BotCommand, BotCommandScopeAllPrivateChats, BotCommandScopeChat, CallbackQuery,
                            KeyboardButton, ReplyKeyboardMarkup,
-                           ReplyKeyboardRemove, ErrorEvent, InlineKeyboardButton as Btn, InlineKeyboardMarkup as Kb, Message,
+                           ReplyKeyboardRemove, ErrorEvent, ForceReply, InlineKeyboardButton as Btn, InlineKeyboardMarkup as Kb, Message,
                            ReactionTypeEmoji, WebAppInfo)
 from backend import config, sheets
 
@@ -33,7 +33,8 @@ def items_text(o):
     items, blocks, size = json.loads(o["items_json"]), [], 0
     for n, i in enumerate(items, 1):
         block = (f"<b>{n}. {escape(str(i['name']))}</b>\n\u2003\u2003{i['qty']:g} {escape(str(i['unit']))} × "
-                 f"{money(i['price'])} = {money(i['sum'])}")
+                 f"{money(i['price'])} = {money(i['sum'])}"
+                 + ("\n\u2003\u2003⏳ Oldindan buyurtma" if i.get("preorder") else ""))
         size += len(block)
         if size > 2500:
             blocks.append(f"… va yana {len(items) - n + 1} ta tovar (to'liq ro'yxat mini appda)")
@@ -502,6 +503,89 @@ async def clear_photos(m: Message, command: CommandObject):
     ok = await asyncio.to_thread(sheets.set_product, pid, "photo_file_id", "")
     await m.answer("🗑 Rasmlar o'chirildi" if ok else "Bunday id topilmadi")
 
+STOCK_ASK = "➕ Stock"
+
+def product_card(p):
+    on = sheets.is_on(p.get("preorder", ""))
+    text = (f"<b>{escape(str(p['name_short']))}</b>\nQoldiq: {sheets.num(p.get('stock_qty')):g} {escape(str(p['unit']))}\n"
+            f"Sotildi: {sheets.num(p.get('sotildi')):g}\nPreorder: {'yoqilgan' if on else 'o‘chiq'}")
+    return text, Kb(inline_keyboard=[
+        [Btn(text=STOCK_ASK, callback_data=f"ts:{p['id']}"),
+         Btn(text="Preorderni o'chirish" if on else "Preorder yoqish", callback_data=f"tp:{p['id']}")],
+        [Btn(text="↩️ Ro'yxat", callback_data="tv:")]])
+
+async def product_list():
+    items = await asyncio.to_thread(sheets.products, True)
+    return Kb(inline_keyboard=[[Btn(text=("⏳ " if sheets.is_on(p.get("preorder", "")) else "") + str(p["name_short"])[:60],
+                                    callback_data=f"tv:{p['id']}")] for p in items if p["name_short"]])
+
+async def find_product(pid):
+    return next((p for p in await asyncio.to_thread(sheets.products, True) if str(p["id"]) == pid), None)
+
+@router.message(Command("tovar"), admin, F.chat.type == "private")
+async def show_products(m: Message):
+    await m.answer("Tovarni tanlang:", reply_markup=await product_list())
+
+@router.callback_query(F.data.regexp(r"^(tv|ts|tp):"))
+async def product_tools(c: CallbackQuery):
+    if c.from_user.id not in config.ADMIN_IDS: return await c.answer("Ruxsat yo'q", show_alert=True)
+    action, pid = c.data.split(":", 1)
+    await c.answer()
+    if not pid: return await c.message.edit_text("Tovarni tanlang:", reply_markup=await product_list())
+    p = await find_product(pid)
+    if not p: return await c.message.edit_text("Tovar topilmadi. /tovar")
+    if action == "ts":
+        return await c.message.answer(f"{STOCK_ASK} [{pid}] {p['name_short']}\nNechta qo'shildi? (kamaytirish: -5)",
+                                      reply_markup=ForceReply())
+    if action == "tp":
+        value = "" if sheets.is_on(p.get("preorder", "")) else "ha"
+        await asyncio.to_thread(sheets.set_product, pid, "preorder", value)
+        if value: await asyncio.to_thread(sheets.set_product, pid, "stock_qty", 0)
+        sheets.dirty = True
+        p = await find_product(pid)
+    text, kb = product_card(p)
+    await c.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
+
+@router.message(admin, F.chat.type == "private", F.text, F.reply_to_message.text.startswith(STOCK_ASK))
+async def stock_answer(m: Message):
+    pid = re.search(r"\[(\d+)\]", m.reply_to_message.text)[1]
+    try: qty = float(m.text.replace(" ", "").replace(",", "."))
+    except ValueError: qty = None
+    if qty is None or not -1e6 < qty < 1e6:
+        return await m.answer("Faqat son yozing. Qaytadan ➕ Stock tugmasini bosing.")
+    p = await find_product(pid)
+    if p and sheets.is_on(p.get("preorder", "")):
+        return await m.answer("Avval preorderni o'chiring, keyin stock qo'shing.")
+    total = await asyncio.to_thread(sheets.add_stock, pid, qty)
+    if total is None: return await m.answer("Tovar topilmadi")
+    text, kb = product_card(await find_product(pid))
+    await m.answer(text, reply_markup=kb, parse_mode="HTML")
+
+@router.message(Command("mijoz"), admin, F.chat.type == "private")
+async def history(m: Message, command: CommandObject):
+    q = (command.args or "").strip().lower()
+    if len(q) < 3: return await m.answer("Format: /mijoz 901234567 yoki /mijoz Ali")
+    orders = await asyncio.to_thread(sheets.orders)
+    digits = re.sub(r"\D", "", q) if not re.search(r"[^\d +()-]", q) else ""
+    ids = {str(o["user_id"]) for o in orders
+           if (digits and digits in re.sub(r"\D", "", str(o["telefon"])))
+           or (not digits and q in f"{o['mijoz']} {o.get('username', '')}".lower())}
+    if not ids: return await m.answer("Topilmadi")
+    if len(ids) > 5: return await m.answer(f"{len(ids)} ta mijoz chiqdi. Telefon raqami bilan qidiring.")
+    for uid in ids:
+        mine = [o for o in orders if str(o["user_id"]) == uid]
+        done = [o for o in mine if o["holat"] == sheets.DONE]
+        text = (f"<b>{escape(str(mine[-1]['mijoz']))}</b> · {escape(str(mine[-1]['telefon']))}\n"
+                f"Jami buyurtma: {len(mine)}, olgan: {len(done)} ta = <b>{money(sum(sheets.num(o['jami']) for o in done))} so'm</b>")
+        for o in mine[::-1]:
+            block = (f"\n\n<b>{o['raqam']}</b> · {str(o['sana'])[:16]} · {escape(str(o['holat']))}\n"
+                     f"{escape(str(o['tovarlar'])[:1500])}\nSumma: {money(o['jami'])} so'm")
+            if len(text) + len(block) > 3800:
+                await m.answer(text, parse_mode="HTML")
+                text = ""
+            text += block
+        await m.answer(text, parse_mode="HTML")
+
 ACTIONS = {  # tugma: (qaysi holatdan, yangi holat)
     "ok": ((sheets.NEW,), sheets.OK), "back": ((sheets.OK,), sheets.NEW), "paid": ((sheets.OK,), sheets.OK),
     "nopay": ((sheets.OK,), sheets.OK), "undo": ((sheets.OK,), sheets.OK),
@@ -588,6 +672,8 @@ async def set_menu():
     menu = [start_cmd, BotCommand(command="zakazlar", description="Ochiq buyurtmalar"),
             BotCommand(command="ochir", description="Tovar rasmlarini o'chirish: /ochir 14")]
     orders_cmd = menu[1]
+    menu += [BotCommand(command="tovar", description="Stock va preorder"),
+             BotCommand(command="mijoz", description="Mijoz tarixi: /mijoz telefon")]
     try:
         await bot.delete_my_commands(scope=BotCommandScopeAllPrivateChats())
         await bot.set_my_commands([start_cmd])
