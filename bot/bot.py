@@ -464,7 +464,7 @@ async def admin_reply(m: Message, uid: int | None, oid: str | None):
         else: await m.copy_to(uid)
     except Exception:
         return await m.reply("⚠️ Mijozga bormadi")
-    try: await m.react([ReactionTypeEmoji(emoji="✍")])  # yuborildi belgisi, ortiqcha xabarsiz
+    try: await m.react([ReactionTypeEmoji(emoji="👍")])  # yuborildi belgisi, ortiqcha xabarsiz
     except Exception: pass
 
 @router.message(F.photo, admin)
@@ -647,5 +647,5 @@ async def from_client(m: Message):
     else:
         await bot.send_message(config.ADMIN_CHAT_ID, head + tail)
         await m.copy_to(config.ADMIN_CHAT_ID)
-    try: await m.react([ReactionTypeEmoji(emoji="👌")])  # adminga yetib bordi
+    try: await m.react([ReactionTypeEmoji(emoji="✍")])  # adminga yetib bordi
     except Exception: pass
