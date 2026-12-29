@@ -42,6 +42,7 @@ function screen(name, html) {
   view = name;
   $("#view").innerHTML = html;
   $("#filters").hidden = name !== "home";
+  $("header").hidden = name !== "home";
   document.querySelectorAll("#bar button").forEach(b => b.classList.toggle("on", b.dataset.a === (name === "checkout" ? "cart" : name)));
   const n = Object.keys(cart).length;
   $("#count").hidden = !n; $("#count").textContent = n;
