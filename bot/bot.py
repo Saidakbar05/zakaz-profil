@@ -290,7 +290,7 @@ async def notify_pending():
 async def start(m: Message):
       await m.answer("<b>METROX PROFILE</b>\n"
                    "Profil va mahkamlash vositalari, tayanch oyoqchalar, yashirin petlyalar\n\n"
-                   "Assalomu alaykum! Xush kelibsiz 👋\n"
+                   "Assalomu alaykum! Xush kelibsiz\n"
                    "Buyurtma berish uchun:\n"
                    "1. <b>Katalog</b>dan kerakli tovarni tanlang\n"
                    "2. Manzil va telefon raqamingizni kiriting\n"
