@@ -1,6 +1,6 @@
 :root{--bg:var(--tg-theme-bg-color,#f4f5f7);--card:var(--tg-theme-secondary-bg-color,#fff);--ink:var(--tg-theme-text-color,#14181d);--mute:var(--tg-theme-hint-color,#7b848e);--accent:#0f6e8c}
 *{box-sizing:border-box}body{margin:0;padding:0 14px calc(150px + env(safe-area-inset-bottom));background:var(--bg);color:var(--ink);font:15px/1.4 system-ui,sans-serif}
-header{padding:16px 0 10px}.logo{font-size:22px;font-weight:800;letter-spacing:2px}.logo span{color:var(--accent);font-weight:300;margin-left:6px}
+header{padding:16px 0 10px}.brand{display:block;width:100%;border-radius:14px}
 input,button,textarea{font:inherit;color:inherit;border:0;border-radius:12px;padding:12px;background:var(--card)}
 input{width:100%}button{cursor:pointer;font-weight:600}button:active{transform:scale(.97)}button:disabled{opacity:.5}
 #tabs{display:flex;gap:8px;overflow:auto;padding:10px 0}#tabs button{white-space:nowrap;border-radius:99px;padding:8px 16px}
