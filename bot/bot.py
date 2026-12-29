@@ -3,9 +3,10 @@ import requests
 from html import escape, unescape
 from aiogram import Bot, Dispatcher, F, Router
 from aiogram.client.default import DefaultBotProperties
+from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import Command, CommandObject, CommandStart
 from aiogram.types import (BotCommand, BotCommandScopeAllPrivateChats, BotCommandScopeChat, CallbackQuery,
-                           ForceReply, KeyboardButton, ReplyKeyboardMarkup,
+                           KeyboardButton, ReplyKeyboardMarkup,
                            ReplyKeyboardRemove, ErrorEvent, InlineKeyboardButton as Btn, InlineKeyboardMarkup as Kb, Message,
                            ReactionTypeEmoji, WebAppInfo)
 from backend import config, sheets
@@ -19,7 +20,6 @@ PAID = "To'landi"
 HINT = "Savolingiz bo'lsa, shu chatga yozing."
 OPEN = (sheets.NEW, sheets.OK, sheets.ROAD)
 MAP_LINK = re.compile(r"https?://(?:maps\.app\.goo\.gl|goo\.gl/maps|(?:www\.)?google\.[a-z.]+/maps|maps\.google\.[a-z.]+|yandex\.[a-z.]+/maps|maps\.yandex\.[a-z.]+)\S*")
-CODE = re.compile(r"\b(?:MX-\d{6}-[0-9A-F]{6}|M-\d+)\b")
 NOPAY = ("<blockquote>⚠️ To'lovingiz hozircha bizga kelib tushmadi. Iltimos, tekshirib ko'ring "
          "va chekni shu chatga qayta yuboring. Rahmat!</blockquote>")
 
@@ -254,25 +254,57 @@ async def show_client(o, note=""):
     await asyncio.to_thread(sheets.update, str(o["raqam"]), {"mijoz_msg": msg.message_id})
     return True
 
+topic_lock = asyncio.Lock()  # bitta mijozga ikkita mavzu ochilmasin
+
+async def topic(uid, name=""):
+    """Mijozning guruhdagi mavzusi. Yo'q bo'lsa ochadi."""
+    async with topic_lock:
+        t = await asyncio.to_thread(sheets.get_topic, uid)
+        if t and t["thread_id"] and str(t["chat_id"]) == str(config.ADMIN_CHAT_ID):
+            return int(t["thread_id"])
+        name = (name or f"Mijoz {uid}")[:128]
+        new = await bot.create_forum_topic(config.ADMIN_CHAT_ID, name=name)
+        await asyncio.to_thread(sheets.save_topic, uid, {"mijoz": name, "chat_id": config.ADMIN_CHAT_ID,
+                                "thread_id": new.message_thread_id, "kutish": "", "savol_msg": ""})
+        return new.message_thread_id
+
+async def to_topic(uid, name, send):
+    """send(thread_id) ni mijoz mavzusida bajaradi. Mavzu o'chirilgan bo'lsa, qayta ochadi."""
+    try:
+        return await send(await topic(uid, name))
+    except TelegramBadRequest as e:
+        if "thread not found" not in e.message.lower(): raise
+        await asyncio.to_thread(sheets.save_topic, uid, {"thread_id": ""})
+        return await send(await topic(uid, name))
+
+def topic_name(o):
+    return f"{o.get('mijoz') or 'Mijoz'} · {o.get('telefon', '')}"
+
 async def show_admin(o, note=""):
-    """Admin kartasi. Chek bo'lsa, chek rasmi va ma'lumot bitta xabarda."""
+    """Admin kartasi mijoz mavzusida. Chek bo'lsa, chek rasmi va ma'lumot bitta xabarda."""
     await fill(o)
     text, kb = order_text(o, note), buttons(o)
     kind, _, file_id = str(o.get("chek", "")).partition(":")
-    args = {"chat_id": config.ADMIN_CHAT_ID, "parse_mode": "HTML", "reply_markup": kb}
+    chat = config.ADMIN_CHAT_ID
     send = bot.send_document if kind == "d" else bot.send_photo
-    if file_id and fits(text):
-        msg = await send(config.ADMIN_CHAT_ID, file_id, caption=text, parse_mode="HTML", reply_markup=kb)
-    else:
+    same = str(o.get("admin_chat", "")) == str(chat)  # eski chatdagi xabar raqami bilan o'chirib yubormaslik uchun
+    values = {"admin_xabar": 1, "admin_chat": chat}
+
+    async def card(thread):
+        kw = {"parse_mode": "HTML", "reply_markup": kb, "message_thread_id": thread}
+        if file_id and fits(text):
+            return await send(chat, file_id, caption=text, **kw)
         if file_id:  # uzun buyurtma: chek alohida, eskisi o'chadi
-            photo_msg = await send(config.ADMIN_CHAT_ID, file_id, caption=str(o["raqam"]))
-            await drop(config.ADMIN_CHAT_ID, o.get("admin_chek_msg"))
-            o["admin_chek_msg"] = photo_msg.message_id
-            await asyncio.to_thread(sheets.update, str(o["raqam"]), {"admin_chek_msg": photo_msg.message_id})
-        msg = await bot.send_message(text=text, **args)
-    await drop(config.ADMIN_CHAT_ID, o.get("admin_msg"))
-    o["admin_msg"] = msg.message_id
-    await asyncio.to_thread(sheets.update, str(o["raqam"]), {"admin_msg": msg.message_id, "admin_xabar": 1})
+            photo_msg = await send(chat, file_id, caption=str(o["raqam"]), message_thread_id=thread)
+            if same: await drop(chat, o.get("admin_chek_msg"))
+            values["admin_chek_msg"] = o["admin_chek_msg"] = photo_msg.message_id
+        return await bot.send_message(chat, text, **kw)
+
+    msg = await to_topic(o["user_id"], topic_name(o), card)
+    if same: await drop(chat, o.get("admin_msg"))
+    values["admin_msg"] = o["admin_msg"] = msg.message_id
+    o["admin_chat"] = chat
+    await asyncio.to_thread(sheets.update, str(o["raqam"]), values)
 
 notify_lock = asyncio.Lock()  # bitta zakaz ikki marta ketmasligi uchun
 
@@ -298,22 +330,12 @@ async def start(m: Message):
                    "<i>Savolingiz bo'lsa, shu chatga yozishingiz mumkin.</i>", parse_mode="HTML",
                    reply_markup=Kb(inline_keyboard=[web("🛍 Katalog"), web("📋 Buyurtmalarim", "?view=orders")]))
 
-@router.message(F.contact)
+@router.message(F.contact, F.chat.type == "private")
 async def contact(m: Message):
     if m.contact.user_id == m.from_user.id:
         phones[m.from_user.id] = "+" + m.contact.phone_number.lstrip("+")
         try: await m.delete()  # raqam olindi, chatda qolmasin
         except Exception: pass
-
-USER = re.compile(r"ID: (\d+)")
-
-def replied(m: Message):
-    """Admin bot yuborgan xabarga reply qildimi? Zakaz raqami yoki mijoz ID si kerak."""
-    r = m.reply_to_message
-    if not r or not r.from_user or r.from_user.id != bot.id: return False
-    text = r.text or r.caption or ""
-    uid, oid = USER.search(text), CODE.search(text)
-    return {"uid": uid and int(uid[1]), "oid": oid and oid[0]} if uid or oid else False
 
 PRICE_ASK = "💰 Taksi narxi"
 LINK_ASK = "🔗 Taksi havolasi"
@@ -365,54 +387,46 @@ def street(lat, lon):
     except Exception:
         return f"{lat}, {lon}"
 
-def link_reply(m: Message):
-    r = m.reply_to_message
-    if not r or not r.from_user or r.from_user.id != bot.id or not (r.text or "").startswith(LINK_ASK): return False
-    return {"oid": CODE.search(r.text)[0]}
+async def clear_wait(uid):
+    """Narx/havola kutishni yopadi va savol xabarini o'chiradi."""
+    t = await asyncio.to_thread(sheets.get_topic, uid)
+    if t and t["kutish"]:
+        await drop(config.ADMIN_CHAT_ID, t["savol_msg"])
+        await asyncio.to_thread(sheets.save_topic, uid, {"kutish": "", "savol_msg": ""})
 
-@router.message(admin, F.chat.id == config.ADMIN_CHAT_ID, link_reply)
-async def set_link(m: Message, oid: str):
-    found = re.search(r"https?://\S+", m.text or "")
-    if not found: return await m.reply("Havola topilmadi. https:// bilan boshlanadigan havolani Reply qiling.")
-    order, err = await asyncio.to_thread(sheets.change, oid, (sheets.ROAD,), sheets.ROAD, m.from_user.id, {"kuzatuv": found[0]})
-    if not order: return await m.reply(f"⚠️ {err}")
-    if not await show_client(order): await m.reply("⚠️ Mijozga xabar bormadi.")
-    await show_admin(order)
-    for msg in (m.reply_to_message, m):
-        try: await msg.delete()
-        except Exception: pass
+def can_wait(kind, o):
+    if kind == "price": return o["holat"] == sheets.OK and is_taxi(o) and o.get("tolov") == PAID
+    return o["holat"] == sheets.ROAD
 
-def price_reply(m: Message):
-    r = m.reply_to_message
-    if not r or not r.from_user or r.from_user.id != bot.id or not (r.text or "").startswith(PRICE_ASK): return False
-    return {"oid": CODE.search(r.text)[0]}
+async def find_order(oid):
+    return next((o for o in await asyncio.to_thread(sheets.orders) if str(o["raqam"]) == oid), None)
 
-@router.message(admin, F.chat.id == config.ADMIN_CHAT_ID, price_reply)
-async def set_price(m: Message, oid: str):
-    digits = re.sub(r"\D", "", m.text or "")
-    if not 1000 <= int(digits or 0) <= 5_000_000: return await m.reply("Faqat summani yozing, masalan: 45000 (Reply bilan)")
-    order, err = await asyncio.to_thread(sheets.change, oid, (sheets.OK,), sheets.OK, m.from_user.id,
-                                         {"taksi": int(digits), "taksi_holat": "Yuborildi"},
-                                         lambda o: None if is_taxi(o) and o.get("tolov") == PAID else "Avval to'lovni tasdiqlang")
-    if not order: return await m.reply(f"⚠️ {err}")
-    if not await show_client(order): await m.reply("⚠️ Mijozga xabar bormadi.")
-    await show_admin(order)
-    for msg in (m.reply_to_message, m):  # savol va javob chatda qolmasin
-        try: await msg.delete()
-        except Exception: pass
+async def ask(o, kind):
+    """Mavzudagi keyingi xabar narx yoki havola deb olinadi."""
+    uid, oid = o["user_id"], str(o["raqam"])
+    await clear_wait(uid)
+    question = (f"{PRICE_ASK}: {oid}\nSummani yozing, masalan: 45000" if kind == "price"
+                else f"{LINK_ASK}: {oid}\nHavolani yuboring.")
+    cancel = Kb(inline_keyboard=[[Btn(text="✖️ Bekor", callback_data=f"wx:{uid}")]])
+    msg = await to_topic(uid, topic_name(o), lambda thread: bot.send_message(
+        config.ADMIN_CHAT_ID, question, reply_markup=cancel, message_thread_id=thread))
+    await asyncio.to_thread(sheets.save_topic, uid, {"kutish": f"{kind}:{oid}", "savol_msg": msg.message_id})
+
+@router.callback_query(F.data.startswith("wx:"))
+async def cancel_wait(c: CallbackQuery):
+    if c.from_user.id not in config.ADMIN_IDS: return await c.answer("Ruxsat yo'q", show_alert=True)
+    await clear_wait(c.data.split(":", 1)[1])
+    await c.answer("Bekor qilindi")
 
 @router.callback_query(F.data.regexp(r"^(price|addr|link):"))
 async def taxi_tools(c: CallbackQuery):
     if c.from_user.id not in config.ADMIN_IDS: return await c.answer("Ruxsat yo'q", show_alert=True)
     action, oid = c.data.split(":", 1)
-    if action == "price":
+    if action in ("price", "link"):
+        o = await find_order(oid)
+        if not o or not can_wait(action, o): return await c.answer("Bu tugma eskirgan.", show_alert=True)
         await c.answer()
-        return await bot.send_message(config.ADMIN_CHAT_ID, f"{PRICE_ASK}: {oid}\nSummani shu xabarga Reply qilib yozing.",
-                                      reply_markup=ForceReply())
-    if action == "link":
-        await c.answer()
-        return await bot.send_message(config.ADMIN_CHAT_ID, f"{LINK_ASK}: {oid}\nHavolani shu xabarga Reply qilib yuboring.",
-                                      reply_markup=ForceReply())
+        return await ask(o, action)
     order, err = await asyncio.to_thread(sheets.change, oid, (sheets.OK,), sheets.OK, c.from_user.id, {"sorov": "manzil"})
     if not order: return await c.answer(err, show_alert=True)
     await c.answer("Mijozdan so'raldi")
@@ -454,20 +468,7 @@ async def taxi_answer(c: CallbackQuery):
     await show_client(order)
     await show_admin(order, note)
 
-@router.message(admin, F.chat.id == config.ADMIN_CHAT_ID, replied)
-async def admin_reply(m: Message, uid: int | None, oid: str | None):
-    if not uid:
-        uid = next((o["user_id"] for o in await asyncio.to_thread(sheets.orders) if str(o["raqam"]) == oid), None)
-    if not uid: return await m.reply("Buyurtma topilmadi")
-    try:
-        if m.text: await bot.send_message(uid, f"💬 <b>METROX:</b>\n{escape(m.text)}", parse_mode="HTML")
-        else: await m.copy_to(uid)
-    except Exception:
-        return await m.reply("⚠️ Mijozga bormadi")
-    try: await m.react([ReactionTypeEmoji(emoji="👍")])  # yuborildi belgisi, ortiqcha xabarsiz
-    except Exception: pass
-
-@router.message(F.photo, admin)
+@router.message(F.photo, admin, F.chat.type == "private")
 async def photo(m: Message):
     pid = (m.caption or "").strip()
     if pid.isdigit():
@@ -480,6 +481,10 @@ async def photo(m: Message):
     if not count: return await m.answer("10 tadan ortiq rasm qo'yib bo'lmaydi")
     await m.answer(f"✅ {pid}-tovar: {count} ta rasm")
 
+@router.message(Command("id"), admin)
+async def chat_id(m: Message):
+    await m.answer(f"Chat ID: {m.chat.id}")
+
 @router.message(Command("zakazlar"), admin, (F.chat.type == "private") | (F.chat.id == config.ADMIN_CHAT_ID))
 async def open_orders(m: Message):
     found = [o for o in await asyncio.to_thread(sheets.orders) if o["holat"] in OPEN]
@@ -490,7 +495,7 @@ async def open_orders(m: Message):
     for o in found[-10:]:
         await show_admin(o)
 
-@router.message(Command("ochir"), admin)
+@router.message(Command("ochir"), admin, F.chat.type == "private")
 async def clear_photos(m: Message, command: CommandObject):
     pid = (command.args or "").strip()
     if not pid.isdigit(): return await m.answer("Format: /ochir 14")
@@ -530,6 +535,7 @@ async def decide(c: CallbackQuery):
         await c.message.reply("⚠️ Sheets xatosi. Tugmani qayta bosing.")
         raise
     if not order: return await c.message.reply(f"⚠️ {err.replace('Allaqachon:', 'Buyurtma holati:')}")
+    await clear_wait(order["user_id"])  # boshqa tugma bosildi: narx/havola kutilmaydi
     note = ""
     if action == "nopay":
         note = ("<blockquote>✅ Mijozga to'lov tushmagani haqida xabar yetkazildi</blockquote>"
@@ -581,16 +587,20 @@ async def set_menu():
     start_cmd = BotCommand(command="start", description="Katalogni ochish")
     menu = [start_cmd, BotCommand(command="zakazlar", description="Ochiq buyurtmalar"),
             BotCommand(command="ochir", description="Tovar rasmlarini o'chirish: /ochir 14")]
+    orders_cmd = menu[1]
     try:
         await bot.delete_my_commands(scope=BotCommandScopeAllPrivateChats())
         await bot.set_my_commands([start_cmd])
-        await bot.set_my_commands(menu, scope=BotCommandScopeChat(chat_id=config.ADMIN_CHAT_ID))
+        await bot.set_my_commands([orders_cmd], scope=BotCommandScopeChat(chat_id=config.ADMIN_CHAT_ID))
     except Exception:
         logging.exception("Menyu yangilanmadi")
+    for uid in config.ADMIN_IDS:
+        try: await bot.set_my_commands(menu, scope=BotCommandScopeChat(chat_id=uid))
+        except Exception: logging.warning("Admin menyusi yangilanmadi: %s", uid)
 
 @router.message(admin, F.chat.type == "private", F.text, ~F.text.startswith("/"))
 async def admin_hint(m: Message):
-    await m.answer("Bu xabar mijozga bormadi. Uning kartasiga Reply qilib yozing. Ochiq buyurtmalar: /zakazlar")
+    await m.answer("Bu xabar mijozga bormadi. Guruhdagi mijoz mavzusiga yozing. Ochiq buyurtmalar: /zakazlar")
 
 @dp.errors()
 async def on_error(event: ErrorEvent):
@@ -601,6 +611,50 @@ async def on_error(event: ErrorEvent):
         elif event.update.message: await event.update.message.answer(text)
     except Exception: pass
     return True
+
+# Mavzuga yozilgan hamma narsa mijozga boradi (buyruqlardan tashqari)
+SENDABLE = {"text", "photo", "document", "voice", "video", "video_note", "audio", "animation", "sticker",
+            "location", "venue", "contact"}  # "mavzu ochildi" kabi xizmat xabarlari kirmaydi
+
+async def take_answer(m: Message, t):
+    """Kutilayotgan narx yoki havola. Noto'g'ri xabar mijozga yuborilmaydi."""
+    uid, (kind, oid) = t["user_id"], t["kutish"].split(":", 1)
+    o = await find_order(oid)
+    if not o or not can_wait(kind, o):
+        await clear_wait(uid)
+        return await m.reply("⚠️ So'rov eskirgan, bu xabar mijozga yuborilmadi. Kerak bo'lsa qayta yozing.")
+    text = (m.text or "").strip()
+    if kind == "price":
+        found = re.fullmatch(r"(\d[\d .,]*?)\s*(?:so['ʻ’‘]?m)?", text, re.I)
+        value = int(re.sub(r"\D", "", found[1])) if found else 0
+        if not 1000 <= value <= 5_000_000:
+            return await m.reply("Faqat summani yozing, masalan: 45000. Bu xabar mijozga yuborilmadi.")
+        status, values = sheets.OK, {"taksi": value, "taksi_holat": "Yuborildi"}
+    else:
+        found = re.search(r"https?://\S+", text)
+        if not found: return await m.reply("https:// bilan boshlanadigan havolani yuboring. Bu xabar mijozga yuborilmadi.")
+        status, values = sheets.ROAD, {"kuzatuv": found[0]}
+    order, err = await asyncio.to_thread(sheets.change, oid, (status,), status, m.from_user.id, values)
+    if not order: return await m.reply(f"⚠️ {err}")
+    await clear_wait(uid)
+    if not await show_client(order): await m.reply("⚠️ Mijozga xabar bormadi.")
+    await show_admin(order)
+    try: await m.delete()
+    except Exception: pass
+
+@router.message(admin, F.chat.id == config.ADMIN_CHAT_ID, F.is_topic_message, F.content_type.in_(SENDABLE))
+async def from_topic(m: Message):
+    if (m.text or "").startswith("/"): return
+    t = await asyncio.to_thread(sheets.topic_by_thread, m.chat.id, m.message_thread_id)
+    if not t: return await m.reply("Bu mavzu mijozga bog'lanmagan, xabar yuborilmadi.")
+    if t["kutish"]: return await take_answer(m, t)
+    try:
+        if m.text: await bot.send_message(t["user_id"], f"💬 <b>METROX:</b>\n{escape(m.text)}", parse_mode="HTML")
+        else: await m.copy_to(t["user_id"])
+    except Exception:
+        return await m.reply("⚠️ Mijozga bormadi")
+    try: await m.react([ReactionTypeEmoji(emoji="👍")])  # yuborildi belgisi
+    except Exception: pass
 
 # Eng oxirida: mijozning oddiy xabarlari va cheklari
 @router.message(F.chat.type == "private", ~admin)
@@ -638,14 +692,11 @@ async def from_client(m: Message):
             except Exception: pass
         return
     order = (active or mine or [None])[-1]
-    head = f"💬 {m.from_user.first_name}" + (f", {order['raqam']}" if order else ", buyurtmasiz") + f"\nID: {m.from_user.id}"
-    tail = "\n\n↩️ Javob berish: Reply"
+    name = topic_name(order) if order else m.from_user.full_name
+    chat = config.ADMIN_CHAT_ID
     if m.text:
-        await bot.send_message(config.ADMIN_CHAT_ID, f"{head}\n\n{m.text[:3800]}{tail}")
-    elif m.photo or m.document or m.voice or m.video or m.audio:
-        await m.copy_to(config.ADMIN_CHAT_ID, caption=f"{head}\n\n{(m.caption or '')[:800]}{tail}")
+        await to_topic(m.from_user.id, name, lambda thread: bot.send_message(chat, f"💬 {m.text[:4000]}", message_thread_id=thread))
     else:
-        await bot.send_message(config.ADMIN_CHAT_ID, head + tail)
-        await m.copy_to(config.ADMIN_CHAT_ID)
+        await to_topic(m.from_user.id, name, lambda thread: m.copy_to(chat, message_thread_id=thread))
     try: await m.react([ReactionTypeEmoji(emoji="✍")])  # adminga yetib bordi
     except Exception: pass
