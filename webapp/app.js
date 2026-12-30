@@ -36,7 +36,7 @@ const gallery = p => p.photos > 1
   : `<div class="pic" ${img(p, 0)}></div>`;
 const price = p => `${p.preorder ? `<div class="pre">Oldindan buyurtma</div>` : ""}<div><span class="price">${money(p.price)}</span> <small>/ ${esc(p.unit)}</small></div>`;
 const stepper = id => `<div class="step"><button data-a="qty" data-id="${esc(id)}" data-d="-1">−</button><input type="number" data-id="${esc(id)}" value="${cart[id]}"><button data-a="qty" data-id="${esc(id)}" data-d="1">+</button><small>${esc(byId(id).unit)}</small></div>`;
-const action = p => cart[p.id] ? stepper(String(p.id)) : `<button class="main" data-a="add" data-id="${esc(p.id)}">Savatga</button>`;
+const action = p => p.preorder ? `<button class="main" data-a="ask" data-id="${esc(p.id)}">So'rov qoldirish</button>` : cart[p.id] ? stepper(String(p.id)) : `<button class="main" data-a="add" data-id="${esc(p.id)}">Savatga</button>`;
 
 function screen(name, html) {
   view = name;
@@ -87,6 +87,16 @@ function checkout() {
     <div>Jami: <span class="price">${money(total())}</span></div>
     <button class="main" data-a="order">Buyurtma berish</button></div>`);
   showMap();
+}
+let askId;
+function ask(id) {
+  const p = byId(id); askId = id;
+  screen("ask", `<div class="box"><h3>${esc(p.name_short)}</h3>
+    <small>Bu so'rov, buyurtma emas. To'lov qilinmaydi.</small>
+    <input id="askqty" class="field" inputmode="decimal" placeholder="Qancha kerak (${esc(p.unit)})">
+    <input id="phone" type="tel" placeholder="Telefon raqamingiz (majburiy)" value="${esc(phone)}">
+    <button class="outline" data-a="contact" id="tgphone" ${hasPhone() ? "hidden" : ""}>Raqamni Telegramdan olish</button>
+    <button class="main" data-a="send">Yuborish</button></div>`);
 }
 // Yandex kalitlari. USE_YANDEX_ADDRESS = false qilinsa, manzil qidiruvi bepul OpenStreetMap'ga o'tadi.
 const USE_YANDEX_ADDRESS = true;
@@ -221,7 +231,7 @@ async function orders() {
 }
 async function refresh() {
   products = await api("/api/products");
-  for (const id in cart) { const p = byId(id), q = p ? fit(p, cart[id]) : 0; if (q) cart[id] = q; else delete cart[id]; }
+  for (const id in cart) { const p = byId(id), q = p && !p.preorder ? fit(p, cart[id]) : 0; if (q) cart[id] = q; else delete cart[id]; }
 }
 function setQty(id, q) {
   const n = fit(byId(id), q);
@@ -232,7 +242,15 @@ function setQty(id, q) {
   basket();
 }
 const actions = {
-  home, info, orders, cart: basket, checkout,
+  home, info, orders, cart: basket, checkout, ask,
+  send: async () => {
+    const p = byId(askId), qty = Number($("#askqty").value.replace(",", "."));
+    phone = $("#phone").value.trim();
+    if (!(qty > 0) || Math.abs(qty / step(p) - Math.round(qty / step(p))) > 1e-6) throw Error(`Miqdorni yozing (${step(p)} ga karrali)`);
+    if (!hasPhone()) throw Error("Telefon raqamingizni yozing (majburiy)");
+    await api("/api/requests", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({product_id: askId, qty, phone})});
+    home(); toast("✅ So'rovingiz qabul qilindi");
+  },
   remove: id => { delete cart[id]; save(); basket(); },
   cat: id => { cat = id; home(); },
   add: id => { cart[id] = fit(byId(id), step(byId(id))); save(); tg.HapticFeedback?.impactOccurred("light"); view === "info" ? info(id) : home(); },
@@ -264,7 +282,7 @@ const actions = {
     let tries = 0;
     const poll = async () => {
       const me = await api("/api/me");
-      if (me.phone) { phone = me.phone; if (view === "checkout") { $("#phone").value = phone; $("#tgphone").hidden = hasPhone(); } }
+      if (me.phone) { phone = me.phone; if (view === "checkout" || view === "ask") { $("#phone").value = phone; $("#tgphone").hidden = hasPhone(); } }
       else if (++tries < 5) setTimeout(poll, 1000);
     };
     if (ok) setTimeout(poll, 1000);

@@ -6,8 +6,8 @@ from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from bot import bot as tg
-from . import sheets
-from .logic import current_user, create_order
+from . import config, sheets
+from .logic import current_user, create_order, create_request
 
 logging.basicConfig(level=logging.INFO)
 WEB = Path(__file__).parent.parent / "webapp"
@@ -34,11 +34,17 @@ async def watcher():
         except Exception: logging.exception("Hisobot yangilanmadi")
         await asyncio.sleep(60)
 
+async def ticks():
+    while True:  # Hisobotdagi Tozalash
+        await asyncio.sleep(10)
+        try: await asyncio.to_thread(sheets.check_ticks)
+        except Exception: logging.exception("Tozalash ishlamadi")
+
 @asynccontextmanager
 async def lifespan(app):
     await asyncio.to_thread(sheets.init)
     tasks = [asyncio.create_task(tg.dp.start_polling(tg.bot, handle_signals=False)),
-             asyncio.create_task(watcher())]
+             asyncio.create_task(watcher()), asyncio.create_task(ticks())]
     yield
     for t in tasks: t.cancel()
     await tg.bot.session.close()
@@ -84,6 +90,19 @@ async def new_order(n: NewOrder, user=Depends(current_user)):
     task = asyncio.create_task(notify())  # mijoz botdagi xabarlarni kutib turmaydi
     background.add(task); task.add_done_callback(background.discard)
     return {"raqam": order["raqam"]}
+
+class Ask(BaseModel):
+    product_id: str
+    qty: float
+    phone: str = Field(pattern=r"^\+?[\d ()-]{9,20}$")
+
+@app.post("/api/requests")
+async def new_request(a: Ask, user=Depends(current_user)):
+    d = await asyncio.to_thread(create_request, user, a.product_id, a.qty, a.phone)
+    try: await tg.bot.send_message(config.ADMIN_CHAT_ID,
+             f"🔎 Yangi so'rov: {d['tovar']}, {d['miqdor']:g} {d['birlik']}\n{d['mijoz']}, {d['telefon']}", parse_mode=None)
+    except Exception: logging.exception("So'rov adminga yuborilmadi")
+    return {"ok": True}
 
 @app.get("/call", response_class=HTMLResponse)
 def call(p: str = Query(pattern=r"^\d{9,15}$")):

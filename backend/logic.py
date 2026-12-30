@@ -29,13 +29,13 @@ def create_order(oid, user, cart, phone, mode="pickup", address="", point=None, 
         for pid, qty in cart.items():
             p = prods.get(pid)
             if not p or p["status"] == "hidden": raise HTTPException(400, "Mahsulot mavjud emas")
+            if sheets.is_pre(p): raise HTTPException(400, f"Hozircha yo'q, so'rov qoldiring: {p['name_short']}")
             step = sheets.num(p["step_qty"]) or 1
             if not (0 < qty < 1e6) or abs(qty / step - round(qty / step)) > 1e-6:
                 raise HTTPException(400, f"Miqdor xato: {p['name_short']}")
             price = sheets.num(p["price"])
             items.append({"id": pid, "name": p["name_short"], "qty": qty, "unit": p["unit"],
-                          "price": price, "sum": round(price * qty),
-                          **({"preorder": True} if sheets.is_pre(p) else {})})
+                          "price": price, "sum": round(price * qty)})
         if not items: raise HTTPException(400, "Savat bo'sh")
         lines = "\n".join(f"• {i['name']}: {i['qty']:g} {i['unit']} = {format(i['sum'], ',').replace(',', ' ')}" for i in items)
         used = [str(o["raqam"]) for o in orders]
@@ -51,3 +51,15 @@ def create_order(oid, user, cart, phone, mode="pickup", address="", point=None, 
         sheets.dirty = True
         return order
     return sheets.retry(f)
+
+def create_request(user, product_id, qty, phone):
+    """Preorder tovarga so'rov: zakaz yaratilmaydi."""
+    p = next((p for p in sheets.products() if str(p["id"]) == product_id), None)
+    if not p or not sheets.is_pre(p): raise HTTPException(400, "Bu tovarga so'rov qabul qilinmaydi")
+    step = sheets.num(p["step_qty"]) or 1
+    if not (0 < qty < 1e6) or abs(qty / step - round(qty / step)) > 1e-6:
+        raise HTTPException(400, f"Miqdor {step:g} ga karrali bo'lsin")
+    data = {"sana": sheets.now()[:16], "user_id": user["id"], "mijoz": user.get("first_name", ""), "telefon": phone,
+            "product_id": product_id, "tovar": p["name_short"], "miqdor": qty, "birlik": p["unit"]}
+    sheets.add_request(data)
+    return data
