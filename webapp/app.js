@@ -96,7 +96,7 @@ function ask(id) {
     <div class="top"><div class="step"><button data-a="askstep" data-d="-1">−</button><input id="askqty" type="text" inputmode="decimal" value="${step(p)}"><button data-a="askstep" data-d="1">+</button></div><span class="sum" id="asksum">${money(p.price * step(p))}</span></div></div></div>
     <div class="box">
     <small>Bu faqat so'rov (to'lov qilinmaydi).</small>
-    <small>Faqat ${step(p)} ${esc(p.unit)} dan sotiladi</small>
+    ${step(p) >= 2 ? `<small>Faqat ${step(p)} ${esc(p.unit)} dan sotiladi</small>` : ""}
     <input id="phone" type="tel" placeholder="Telefon raqamingiz (majburiy)" value="${esc(phone)}">
     <button class="outline" data-a="contact" id="tgphone" ${hasPhone() ? "hidden" : ""}>Raqamni Telegramdan olish</button>
     <button class="main" data-a="send">So'rov yuborish</button></div>`);
