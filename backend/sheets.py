@@ -197,40 +197,41 @@ def hisobot(ws, meta, totals, table, waiting):
         return c
     def num_fmt(pattern):
         return {"numberFormat": {"type": "NUMBER", "pattern": pattern}}
+    ORANGE, ORANGE_LIGHT, BROWN = {"red": 0.784, "green": 0.392, "blue": 0.102}, {"red": 0.992, "green": 0.922, "blue": 0.784}, {"red": 0.361, "green": 0.196, "blue": 0.000}
+    GREEN, GREEN_LIGHT, DARK = {"red": 0.086, "green": 0.478, "blue": 0.424}, {"red": 0.898, "green": 0.949, "blue": 0.937}, {"red": 0.059, "green": 0.239, "blue": 0.212}
+    MINT, SKY = {"red": 0.957, "green": 0.980, "blue": 0.973}, {"red": 0.933, "green": 0.957, "blue": 0.992}
     blue = {"backgroundColor": BLUE, "textFormat": {"bold": True, "foregroundColor": WHITE}, "wrapStrategy": "WRAP",
             "verticalAlignment": "MIDDLE"}
     center = {"horizontalAlignment": "CENTER", "verticalAlignment": "MIDDLE"}
     title = center | {"backgroundColor": BLUE, "textFormat": {"bold": True, "fontSize": 12, "foregroundColor": WHITE}}
-    big = center | {"backgroundColor": LIGHT, "textFormat": {"bold": True, "fontSize": 24, "foregroundColor": BLUE}}
+    big = center | {"backgroundColor": SKY, "textFormat": {"bold": True, "fontSize": 24, "foregroundColor": BLUE}}
     rest = n - 2
     grid = [[cell("JAMI ZAKAZ", title), cell("JAMI SUMMA, SO'M", title)] + [cell("", title)] * rest,
             [cell(totals[0], big | num_fmt('#,##0 "ta"')), cell(totals[1], big | num_fmt("#,##0"))] + [cell("", big)] * rest, [],
             ]
-    ORANGE, ORANGE_LIGHT = {"red": 0.8, "green": 0.4, "blue": 0.05}, {"red": 0.99, "green": 0.85, "blue": 0.6}
-    CREAM, GREEN = {"red": 1, "green": 0.96, "blue": 0.87}, {"red": 0.09, "green": 0.39, "blue": 0.27}
-    GREEN_LIGHT, MINT = {"red": 0.78, "green": 0.91, "blue": 0.82}, {"red": 0.93, "green": 0.97, "blue": 0.94}
     def band(color):
         return {"backgroundColor": color, "textFormat": {"bold": True, "fontSize": 13, "foregroundColor": WHITE}}
-    def head_fmt(color):
-        return {"backgroundColor": color, "textFormat": {"bold": True}, "wrapStrategy": "WRAP", "verticalAlignment": "MIDDLE"}
+    def head_fmt(color, text):
+        return {"backgroundColor": color, "textFormat": {"bold": True, "foregroundColor": text}, "wrapStrategy": "WRAP", "verticalAlignment": "MIDDLE"}
     sections = []  # (boshi, ustunlar, rang, oxiri)
     boxes = None
     if waiting:
         grid += [[], [cell("PREORDER SO'ROVLARI", band(ORANGE))] + [cell("", band(ORANGE))] * 5,
-                 [cell(h, head_fmt(ORANGE_LIGHT)) for h in ("Tovar", "Mijoz", "Telefon", "Miqdor", "Sana", "Tozalash")]]
+                 [cell(h, head_fmt(ORANGE_LIGHT, BROWN)) for h in ("Tovar", "Mijoz", "Telefon", "Miqdor", "Sana", "Tozalash")]]
         first = len(grid)
         sections.append((first - 2, 6, ORANGE))
         for r in waiting:
-            grid.append([c | {"userEnteredFormat": c.get("userEnteredFormat", {}) | {"backgroundColor": CREAM}} for c in [cell(r["tovar"]), cell(r["mijoz"]), cell(r["telefon"]),
+            grid.append([cell(r["tovar"]), cell(r["mijoz"]), cell(r["telefon"]),
                          cell(r["miqdor"], unit_fmt(r["miqdor"], r["unit"])), cell(r["sana"]),
-                         {"userEnteredValue": {"boolValue": False}, "dataValidation": {"condition": {"type": "BOOLEAN"}}}]])
+                         {"userEnteredValue": {"boolValue": False}, "dataValidation": {"condition": {"type": "BOOLEAN"}},
+                          "userEnteredFormat": {"textFormat": {"foregroundColor": ORANGE}}}])
         sections[-1] += (len(grid),)
         boxes = {"sheetId": sid, "startRowIndex": first, "endRowIndex": len(grid),
                  "startColumnIndex": 5, "endColumnIndex": 6}
     if waiting: grid.append([])
     top = len(grid)
     grid.append([cell("TOVARLAR", band(GREEN))] + [cell("", band(GREEN))] * (n - 1))
-    grid.append([cell(h, head_fmt(GREEN_LIGHT)) for h in head])
+    grid.append([cell(h, head_fmt(GREEN_LIGHT, DARK)) for h in head])
     start = len(grid)  # tovarlar jadvalining birinchi qatori
     for r in table:
         row = [cell(r[0]), cell(r[1], unit_fmt(r[1], r[7])), cell(r[3], unit_fmt(r[3], r[7])),

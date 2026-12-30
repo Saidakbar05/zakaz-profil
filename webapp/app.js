@@ -36,7 +36,7 @@ const gallery = p => p.photos > 1
   : `<div class="pic" ${img(p, 0)}></div>`;
 const price = p => `<div><span class="price">${money(p.price)}</span> <small>/ ${esc(p.unit)}</small></div>`;
 const stepper = id => `<div class="step"><button data-a="qty" data-id="${esc(id)}" data-d="-1">−</button><input type="number" data-id="${esc(id)}" value="${cart[id]}"><button data-a="qty" data-id="${esc(id)}" data-d="1">+</button><small>${esc(byId(id).unit)}</small></div>`;
-const action = p => p.preorder ? `<button class="main" data-a="ask" data-id="${esc(p.id)}">Oldindan buyurtma</button>` : cart[p.id] ? stepper(String(p.id)) : `<button class="main" data-a="add" data-id="${esc(p.id)}">Savatga</button>`;
+const action = p => p.preorder ? `<button class="main ask" data-a="ask" data-id="${esc(p.id)}"><span>Oldindan buyurtma</span><span>So'rov yuborish</span></button>` : cart[p.id] ? stepper(String(p.id)) : `<button class="main" data-a="add" data-id="${esc(p.id)}">Savatga</button>`;
 
 function screen(name, html) {
   view = name;
