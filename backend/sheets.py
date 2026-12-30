@@ -230,7 +230,7 @@ def hisobot(ws, meta, totals, table, waiting):
                           "userEnteredFormat": {"textFormat": {"bold": True, "foregroundColor": ORANGE}}}])
         sections[-1] += (len(grid),)
         boxes = {"sheetId": sid, "startRowIndex": first, "endRowIndex": len(grid),
-                 "startColumnIndex": 7, "endColumnIndex": 8}
+                 "startColumnIndex": 9, "endColumnIndex": 10}
     if waiting: grid.append([])
     top = len(grid)
     grid.append([cell("TOVARLAR", band(GREEN))] + [cell("", band(GREEN))] * (n - 1))
@@ -250,42 +250,43 @@ def hisobot(ws, meta, totals, table, waiting):
             gap = cell("") if row is grid[0] or row is grid[1] else {**row[0], "userEnteredValue": {"stringValue": ""}}
             gap.pop("dataValidation", None)
             row.insert(1, gap)
+            row[:0] = [{}, {}]  # chapdagi 2 ta bo'sh ustun
     reqs = [{"deleteBanding": {"bandedRangeId": b["bandedRangeId"]}} for b in m.get("bandedRanges", [])]
     reqs += [{"deleteConditionalFormatRule": {"sheetId": sid, "index": 0}}] * len(m.get("conditionalFormats", []))
     reqs += [{"clearBasicFilter": {"sheetId": sid}}, {"unmergeCells": {"range": {"sheetId": sid}}},
              {"updateCells": {"range": {"sheetId": sid}, "fields": "userEnteredValue,userEnteredFormat,dataValidation"}},
-             {"updateSheetProperties": {"properties": {"sheetId": sid, "index": 0, "gridProperties": {"frozenRowCount": 0}},
-                                        "fields": "index,gridProperties.frozenRowCount"}},
+             {"updateSheetProperties": {"properties": {"sheetId": sid, "index": 0, "gridProperties": {"frozenRowCount": 0, "hideGridlines": True}},
+                                        "fields": "index,gridProperties.frozenRowCount,gridProperties.hideGridlines"}},
              {"updateCells": {"rows": [{"values": r} for r in grid], "fields": "userEnteredValue,userEnteredFormat,dataValidation",
                               "start": {"sheetId": sid, "rowIndex": 0, "columnIndex": 0}}},
              {"addConditionalFormatRule": {"index": 0, "rule": {  # qoldiq stockning 20% idan kam: qizil
                  "ranges": [{"sheetId": sid, "startRowIndex": start, "endRowIndex": start + len(table),
-                             "startColumnIndex": 4, "endColumnIndex": 5}],
+                             "startColumnIndex": 6, "endColumnIndex": 7}],
                  "booleanRule": {"condition": {"type": "CUSTOM_FORMULA",
-                     "values": [{"userEnteredValue": f"=(N($D{start + 1})>0)*(N($E{start + 1})*5<N($D{start + 1}))"}]},
+                     "values": [{"userEnteredValue": f"=(N($F{start + 1})>0)*(N($G{start + 1})*5<N($F{start + 1}))"}]},
                      "format": {"backgroundColor": {"red": 0.97, "green": 0.78, "blue": 0.78}}}}}}]
     reqs.append({"updateBorders": {"range": {"sheetId": sid},  # eski chiziqlarni o'chirish
                  **{k: {"style": "NONE"} for k in ("top", "bottom", "left", "right", "innerHorizontal", "innerVertical")}}})
     for first, width, color, end in sections:
         line, thin = {"style": "SOLID_THICK", "color": color}, {"style": "SOLID", "color": color}
         reqs.append({"updateBorders": {"range": {"sheetId": sid, "startRowIndex": first, "endRowIndex": end,
-                     "startColumnIndex": 0, "endColumnIndex": width + 1}, "top": line, "bottom": line, "left": line,
+                     "startColumnIndex": 2, "endColumnIndex": width + 3}, "top": line, "bottom": line, "left": line,
                      "right": line, "innerHorizontal": thin}})
     navy = {"style": "SOLID_MEDIUM", "color": BLUE}
-    for first, end in ((0, 1), (2, n + 1)):  # ikkita alohida kartochka
+    for first, end in ((2, 3), (4, n + 3)):  # ikkita alohida kartochka
         reqs.append({"updateBorders": {"range": {"sheetId": sid, "startRowIndex": 0, "endRowIndex": 2,
                      "startColumnIndex": first, "endColumnIndex": end}, "top": navy, "bottom": navy,
                      "left": navy, "right": navy}})
     for row, height in ((0, 30), (1, 56)):
         reqs.append({"mergeCells": {"mergeType": "MERGE_ALL", "range": {"sheetId": sid, "startRowIndex": row,
-                     "endRowIndex": row + 1, "startColumnIndex": 2, "endColumnIndex": n + 1}}})
+                     "endRowIndex": row + 1, "startColumnIndex": 4, "endColumnIndex": n + 3}}})
         reqs.append({"updateDimensionProperties": {"properties": {"pixelSize": height}, "fields": "pixelSize",
             "range": {"sheetId": sid, "dimension": "ROWS", "startIndex": row, "endIndex": row + 1}}})
     for first, width, color, end in sections:  # jadvallarda Tovar = A+B
         for row in range(first, end):
             reqs.append({"mergeCells": {"mergeType": "MERGE_ALL", "range": {"sheetId": sid, "startRowIndex": row,
-                         "endRowIndex": row + 1, "startColumnIndex": 0, "endColumnIndex": 2}}})
-    for i, width in enumerate([308, 12, 150, 130, 110, 130, 110, 130]):
+                         "endRowIndex": row + 1, "startColumnIndex": 2, "endColumnIndex": 4}}})
+    for i, width in enumerate([60, 60, 308, 12, 150, 130, 110, 130, 110, 130]):
         reqs.append({"updateDimensionProperties": {"properties": {"pixelSize": width, "hiddenByUser": False},
             "fields": "pixelSize,hiddenByUser",
             "range": {"sheetId": sid, "dimension": "COLUMNS", "startIndex": i, "endIndex": i + 1}}})
@@ -297,9 +298,10 @@ def hisobot(ws, meta, totals, table, waiting):
 
 def ticked(grid):
     """Preorder jadvalida "Ha" tanlangan qatorlar: (telefon, tovar, sana vaqt)."""
-    found, on = set(), False
+    found, on, off = set(), False, 0
     for r in grid:
-        r = list(r) + [""] * 8
+        if "O'chirilsinmi?" in r: off = r.index("O'chirilsinmi?") - 7  # jadval chapdan necha ustun surilgan
+        r = list(r)[off:] + [""] * 8
         if r[7] == "O'chirilsinmi?": on = True
         elif r[0] == "": on = False
         elif on and r[7] == "Ha": found.add((str(r[3]), str(r[0]), f"{r[5]} {r[6]}"))
@@ -345,7 +347,7 @@ def report(force=False):
         meta = get_meta()
         need = len(table[1]) + len(table[2]) + 20
         if need > ws.row_count: ws.add_rows(need - ws.row_count + 100)
-        if ws.col_count < 8: ws.add_cols(8 - ws.col_count)
+        if ws.col_count < 10: ws.add_cols(10 - ws.col_count)
         hisobot(ws, meta, *table)
         pws, head, reqs = sheet("Products"), header("Products"), []
         for i, p in enumerate(prods, 1):
