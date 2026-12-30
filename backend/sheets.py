@@ -271,7 +271,7 @@ def hisobot(ws, meta, totals, table, waiting):
         line, thin = {"style": "SOLID_THICK", "color": color}, {"style": "SOLID", "color": color}
         reqs.append({"updateBorders": {"range": {"sheetId": sid, "startRowIndex": first, "endRowIndex": end,
                      "startColumnIndex": 2, "endColumnIndex": width + 3}, "top": line, "bottom": line, "left": line,
-                     "right": line, "innerHorizontal": thin}})
+                     "right": line, "innerHorizontal": thin, "innerVertical": thin}})
     navy = {"style": "SOLID_MEDIUM", "color": BLUE}
     for first, end in ((2, 3), (4, n + 3)):  # ikkita alohida kartochka
         reqs.append({"updateBorders": {"range": {"sheetId": sid, "startRowIndex": 0, "endRowIndex": 2,
