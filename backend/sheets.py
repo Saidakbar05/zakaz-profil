@@ -206,25 +206,41 @@ def hisobot(ws, meta, totals, table, waiting):
     grid = [[cell("JAMI ZAKAZ", title), cell("JAMI SUMMA, SO'M", title)] + [cell("", title)] * rest,
             [cell(totals[0], big | num_fmt('#,##0 "ta"')), cell(totals[1], big | num_fmt("#,##0"))] + [cell("", big)] * rest, [],
             ]
+    ORANGE, ORANGE_LIGHT = {"red": 0.8, "green": 0.4, "blue": 0.05}, {"red": 0.99, "green": 0.85, "blue": 0.6}
+    CREAM, GREEN = {"red": 1, "green": 0.96, "blue": 0.87}, {"red": 0.09, "green": 0.39, "blue": 0.27}
+    GREEN_LIGHT, MINT = {"red": 0.78, "green": 0.91, "blue": 0.82}, {"red": 0.93, "green": 0.97, "blue": 0.94}
+    def band(color):
+        return {"backgroundColor": color, "textFormat": {"bold": True, "fontSize": 13, "foregroundColor": WHITE}}
+    def head_fmt(color):
+        return {"backgroundColor": color, "textFormat": {"bold": True}, "wrapStrategy": "WRAP", "verticalAlignment": "MIDDLE"}
+    sections = []  # (boshi, ustunlar, rang, oxiri)
     boxes = None
     if waiting:
-        grid += [[], [cell("PREORDERLAR", {"textFormat": {"bold": True, "fontSize": 14}})],
-                 [cell(h, blue) for h in ("Tovar", "Mijoz", "Telefon", "Miqdor", "Sana", "Tozalash")]]
+        grid += [[], [cell("PREORDER SO'ROVLARI", band(ORANGE))] + [cell("", band(ORANGE))] * 5,
+                 [cell(h, head_fmt(ORANGE_LIGHT)) for h in ("Tovar", "Mijoz", "Telefon", "Miqdor", "Sana", "Tozalash")]]
         first = len(grid)
+        sections.append((first - 2, 6, ORANGE))
         for r in waiting:
-            grid.append([cell(r["tovar"]), cell(r["mijoz"]), cell(r["telefon"]),
+            grid.append([c | {"userEnteredFormat": c.get("userEnteredFormat", {}) | {"backgroundColor": CREAM}} for c in [cell(r["tovar"]), cell(r["mijoz"]), cell(r["telefon"]),
                          cell(r["miqdor"], unit_fmt(r["miqdor"], r["unit"])), cell(r["sana"]),
-                         {"userEnteredValue": {"boolValue": False}, "dataValidation": {"condition": {"type": "BOOLEAN"}}}])
+                         {"userEnteredValue": {"boolValue": False}, "dataValidation": {"condition": {"type": "BOOLEAN"}}}]])
+        sections[-1] += (len(grid),)
         boxes = {"sheetId": sid, "startRowIndex": first, "endRowIndex": len(grid),
                  "startColumnIndex": 5, "endColumnIndex": 6}
     if waiting: grid.append([])
-    grid.append([cell(h, blue) for h in head])
+    top = len(grid)
+    grid.append([cell("TOVARLAR", band(GREEN))] + [cell("", band(GREEN))] * (n - 1))
+    grid.append([cell(h, head_fmt(GREEN_LIGHT)) for h in head])
     start = len(grid)  # tovarlar jadvalining birinchi qatori
     for r in table:
         row = [cell(r[0]), cell(r[1], unit_fmt(r[1], r[7])), cell(r[3], unit_fmt(r[3], r[7])),
                cell(r[4], unit_fmt(r[4], r[7]))]
         if pre: row += [cell(r[5], unit_fmt(r[5], r[7])), cell(r[6])]
-        grid.append(row + [cell(r[2], num_fmt("#,##0"))])
+        row.append(cell(r[2], num_fmt("#,##0")))
+        if (len(grid) - start) % 2:
+            row = [c | {"userEnteredFormat": c.get("userEnteredFormat", {}) | {"backgroundColor": MINT}} for c in row]
+        grid.append(row)
+    sections.append((top, n, GREEN, len(grid)))
     reqs = [{"deleteBanding": {"bandedRangeId": b["bandedRangeId"]}} for b in m.get("bandedRanges", [])]
     reqs += [{"deleteConditionalFormatRule": {"sheetId": sid, "index": 0}}] * len(m.get("conditionalFormats", []))
     reqs += [{"clearBasicFilter": {"sheetId": sid}}, {"unmergeCells": {"range": {"sheetId": sid}}},
@@ -239,6 +255,13 @@ def hisobot(ws, meta, totals, table, waiting):
                  "booleanRule": {"condition": {"type": "CUSTOM_FORMULA",
                      "values": [{"userEnteredValue": f"=(N($C{start + 1})>0)*(N($D{start + 1})*5<N($C{start + 1}))"}]},
                      "format": {"backgroundColor": {"red": 0.97, "green": 0.78, "blue": 0.78}}}}}}]
+    reqs.append({"updateBorders": {"range": {"sheetId": sid},  # eski chiziqlarni o'chirish
+                 **{k: {"style": "NONE"} for k in ("top", "bottom", "left", "right", "innerHorizontal", "innerVertical")}}})
+    for first, width, color, end in sections:
+        line, thin = {"style": "SOLID_THICK", "color": color}, {"style": "SOLID", "color": color}
+        reqs.append({"updateBorders": {"range": {"sheetId": sid, "startRowIndex": first, "endRowIndex": end,
+                     "startColumnIndex": 0, "endColumnIndex": width}, "top": line, "bottom": line, "left": line,
+                     "right": line, "innerHorizontal": thin}})
     for row, height in ((0, 30), (1, 56)):
         reqs.append({"mergeCells": {"mergeType": "MERGE_ALL", "range": {"sheetId": sid, "startRowIndex": row,
                      "endRowIndex": row + 1, "startColumnIndex": 1, "endColumnIndex": n}}})
@@ -254,29 +277,14 @@ def hisobot(ws, meta, totals, table, waiting):
     reqs.append({"addProtectedRange": {"protectedRange": guard}})
     book().batch_update({"requests": reqs})
 
-def ticked(grid):
-    """Preorder jadvalida Tozalash belgilangan qatorlar: (telefon, tovar, sana)."""
-    found, on = set(), False
-    for r in grid:
-        r = list(r) + [""] * 7
-        if r[5] == "Tozalash": on = True
-        elif r[0] == "": on = False
-        elif on and str(r[5]).upper() == "TRUE": found.add((str(r[2]), str(r[0]), str(r[4])))
-    return found
+_seen = None  # oxirgi hisobotdagi so'rovlar
 
-def read_ticks(ws):
-    return ticked(ws.get_all_values(value_render_option="UNFORMATTED_VALUE"))
+def request_keys(data):
+    return {(str(r["telefon"]), str(r["tovar"]), str(r["sana"])) for r in data}
 
-def clear_requests(marks):
-    if not marks: return
-    ws, data = sheet("Sorovlar"), rows("Sorovlar")
-    for i in range(len(data) - 1, -1, -1):  # pastdan yuqoriga
-        r = data[i]
-        if (str(r["telefon"]), str(r["tovar"]), str(r["sana"])) in marks: ws.delete_rows(i + 2)
-
-def check_ticks():
-    """Tozalash bosilgan bo'lsa, hisobotni darhol yangilaydi."""
-    if retry(lambda: read_ticks(sheet("Hisobot"))): report(force=True)
+def check_requests():
+    """So'rov o'chirilgan bo'lsa (Tozalash -> Ha), hisobotni darhol yangilaydi."""
+    if _seen is not None and request_keys(retry(lambda: rows("Sorovlar"))) != _seen: report(force=True)
 
 def add_request(data):
     """Bir mijozning bir tovarga so'rovi bitta: yangisi eskisining o'rniga yoziladi."""
@@ -294,14 +302,14 @@ def add_request(data):
 
 def report(force=False):
     """Hisobot varag'ini, sotildi va qoldiq ustunlarini yangilaydi."""
-    global dirty, _built
+    global dirty, _built, _seen
     if not (force or dirty or time.time() - _built > 300): return
     def f():
         prods, orders = rows("Products"), rows("Buyurtmalar")
         tabs = {w.title: w for w in book().worksheets()}
         ws = tabs.get("Hisobot") or book().add_worksheet("Hisobot", 500, 10)
-        if "Hisobot" in tabs: clear_requests(read_ticks(ws))
-        table, sold = build_report(prods, orders, rows("Sorovlar"))
+        requests_ = rows("Sorovlar")
+        table, sold = build_report(prods, orders, requests_)
         meta = get_meta()
         need = len(table[1]) + len(table[2]) + 20
         if need > ws.row_count: ws.add_rows(need - ws.row_count + 100)
@@ -315,7 +323,8 @@ def report(force=False):
             if str(p["qoldiq"]) == "" or num(p["qoldiq"]) != now_left:
                 reqs.append(_update(pws, i, head.index("qoldiq"), now_left))
         if reqs: book().batch_update({"requests": reqs})
-    retry(f)
+        return request_keys(requests_)
+    _seen = retry(f)
     dirty, _built = False, time.time()
 
 def add_stock(product_id, qty):

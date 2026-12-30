@@ -35,9 +35,9 @@ async def watcher():
         await asyncio.sleep(60)
 
 async def ticks():
-    while True:  # Hisobotdagi Tozalash
+    while True:  # Hisobotda Tozalash -> Ha bosilganini kuzatadi
         await asyncio.sleep(10)
-        try: await asyncio.to_thread(sheets.check_ticks)
+        try: await asyncio.to_thread(sheets.check_requests)
         except Exception: logging.exception("Tozalash ishlamadi")
 
 @asynccontextmanager
