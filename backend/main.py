@@ -133,4 +133,12 @@ async def image(product_id: str, n: int = 0):
             logging.exception("Rasm yuklanmadi: %s", product_id)
     return Response(status_code=404)
 
+@app.middleware("http")
+async def no_cache(request, call_next):
+    """Telegram eski Mini App fayllarini keshdan ochmasin."""
+    response = await call_next(request)
+    if request.url.path == "/" or request.url.path.endswith((".html", ".js", ".css")):
+        response.headers["Cache-Control"] = "no-cache"
+    return response
+
 app.mount("/", StaticFiles(directory=WEB, html=True))

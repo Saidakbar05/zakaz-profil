@@ -205,9 +205,10 @@ def hisobot(ws, meta, totals, table, waiting):
     center = {"horizontalAlignment": "CENTER", "verticalAlignment": "MIDDLE"}
     title = center | {"backgroundColor": BLUE, "textFormat": {"bold": True, "fontSize": 12, "foregroundColor": WHITE}}
     big = center | {"backgroundColor": SKY, "textFormat": {"bold": True, "fontSize": 24, "foregroundColor": BLUE}}
-    rest = n - 2
-    grid = [[cell("JAMI ZAKAZ", title), cell("JAMI SUMMA, SO'M", title)] + [cell("", title)] * rest,
-            [cell(totals[0], big | num_fmt('#,##0 "ta"')), cell(totals[1], big | num_fmt("#,##0"))] + [cell("", big)] * rest, [],
+    rest = n - 3
+    grid = [[cell("JAMI ZAKAZ", title), cell(""), cell("JAMI SUMMA, SO'M", title)] + [cell("", title)] * rest,
+            [cell(totals[0], big | num_fmt('#,##0 "ta"')), cell(""), cell(totals[1], big | num_fmt("#,##0"))]
+            + [cell("", big)] * rest, [],
             ]
     def band(color):
         return {"backgroundColor": color, "textFormat": {"bold": True, "fontSize": 13, "foregroundColor": WHITE}}
@@ -216,18 +217,18 @@ def hisobot(ws, meta, totals, table, waiting):
     sections = []  # (boshi, ustunlar, rang, oxiri)
     boxes = None
     if waiting:
-        grid += [[], [cell("PREORDER SO'ROVLARI", band(ORANGE))] + [cell("", band(ORANGE))] * 5,
-                 [cell(h, head_fmt(ORANGE_LIGHT, BROWN)) for h in ("Tovar", "Mijoz", "Telefon", "Miqdor", "Sana", "Tozalash")]]
+        grid += [[], [cell("PREORDER SO'ROVLARI", band(ORANGE))] + [cell("", band(ORANGE))] * 6,
+                 [cell(h, head_fmt(ORANGE_LIGHT, BROWN)) for h in ("Tovar", "Mijoz", "Telefon", "Miqdor", "Sana", "Vaqt", "Tozalash")]]
         first = len(grid)
-        sections.append((first - 2, 6, ORANGE))
+        sections.append((first - 2, 7, ORANGE))
         for r in waiting:
             grid.append([cell(r["tovar"]), cell(r["mijoz"]), cell(r["telefon"]),
-                         cell(r["miqdor"], unit_fmt(r["miqdor"], r["unit"])), cell(r["sana"]),
+                         cell(r["miqdor"], unit_fmt(r["miqdor"], r["unit"])), cell(r["sana"][:10]), cell(r["sana"][11:16]),
                          {"userEnteredValue": {"boolValue": False}, "dataValidation": {"condition": {"type": "BOOLEAN"}},
                           "userEnteredFormat": {"textFormat": {"foregroundColor": ORANGE}}}])
         sections[-1] += (len(grid),)
         boxes = {"sheetId": sid, "startRowIndex": first, "endRowIndex": len(grid),
-                 "startColumnIndex": 5, "endColumnIndex": 6}
+                 "startColumnIndex": 6, "endColumnIndex": 7}
     if waiting: grid.append([])
     top = len(grid)
     grid.append([cell("TOVARLAR", band(GREEN))] + [cell("", band(GREEN))] * (n - 1))
@@ -263,9 +264,14 @@ def hisobot(ws, meta, totals, table, waiting):
         reqs.append({"updateBorders": {"range": {"sheetId": sid, "startRowIndex": first, "endRowIndex": end,
                      "startColumnIndex": 0, "endColumnIndex": width}, "top": line, "bottom": line, "left": line,
                      "right": line, "innerHorizontal": thin}})
+    navy = {"style": "SOLID_MEDIUM", "color": BLUE}
+    for first, end in ((0, 1), (2, n)):  # ikkita alohida kartochka
+        reqs.append({"updateBorders": {"range": {"sheetId": sid, "startRowIndex": 0, "endRowIndex": 2,
+                     "startColumnIndex": first, "endColumnIndex": end}, "top": navy, "bottom": navy,
+                     "left": navy, "right": navy}})
     for row, height in ((0, 30), (1, 56)):
         reqs.append({"mergeCells": {"mergeType": "MERGE_ALL", "range": {"sheetId": sid, "startRowIndex": row,
-                     "endRowIndex": row + 1, "startColumnIndex": 1, "endColumnIndex": n}}})
+                     "endRowIndex": row + 1, "startColumnIndex": 2, "endColumnIndex": n}}})
         reqs.append({"updateDimensionProperties": {"properties": {"pixelSize": height}, "fields": "pixelSize",
             "range": {"sheetId": sid, "dimension": "ROWS", "startIndex": row, "endIndex": row + 1}}})
     for i, width in enumerate([320, 150, 130, 110, 130, 110, 130]):
