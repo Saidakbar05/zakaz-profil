@@ -92,8 +92,8 @@ let askId;
 function ask(id) {
   const p = byId(id); askId = id;
   screen("ask", `<div class="box"><h3>${esc(p.name_short)}</h3>
-    <small>Bu so'rov, buyurtma emas. To'lov qilinmaydi.</small>
-    <small>Miqdor ${step(p)} ${esc(p.unit)} dan qo'shiladi</small>
+    <small>Bu faqat so'rov (to'lov qilinmaydi).</small>
+    <small>Faqat ${step(p)} ${esc(p.unit)} dan sotiladi</small>
     <div class="step"><button data-a="askstep" data-d="-1">−</button><input id="askqty" type="text" inputmode="decimal" value="${step(p)}"><button data-a="askstep" data-d="1">+</button><small>${esc(p.unit)}</small></div>
     <input id="phone" type="tel" placeholder="Telefon raqamingiz (majburiy)" value="${esc(phone)}">
     <button class="outline" data-a="contact" id="tgphone" ${hasPhone() ? "hidden" : ""}>Raqamni Telegramdan olish</button>
