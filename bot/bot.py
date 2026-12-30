@@ -733,6 +733,7 @@ async def from_topic(m: Message):
     if (m.text or "").startswith("/"): return
     t = await asyncio.to_thread(sheets.topic_by_thread, m.chat.id, m.message_thread_id)
     if not t: return await m.reply("Bu mavzu mijozga bog'lanmagan, xabar yuborilmadi.")
+    if str(t["user_id"]) == "preorder": return  # umumiy preorder mavzusi: mijozga yuborilmaydi
     if t["kutish"]: return await take_answer(m, t)
     try:
         if m.text: await bot.send_message(t["user_id"], f"💬 <b>METROX:</b>\n{escape(m.text)}", parse_mode="HTML")
