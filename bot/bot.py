@@ -507,7 +507,7 @@ STOCK_ASK = "➕ Stock"
 
 def product_card(p):
     on = sheets.is_pre(p)
-    text = (f"<b>{escape(str(p['name_short']))}</b>\nQoldiq: {sheets.num(p.get('stock_qty')):g} {escape(str(p['unit']))}\n"
+    text = (f"<b>{escape(str(p['name_short']))}</b>\nStock: {sheets.num(p.get('stock')):g}\nQoldiq: {sheets.left(p):g} {escape(str(p['unit']))}\n"
             f"Sotildi: {sheets.num(p.get('sotildi')):g}\nPreorder: {'yoqilgan' if on else 'o‘chiq'}")
     return text, Kb(inline_keyboard=[
         [Btn(text=STOCK_ASK, callback_data=f"ts:{p['id']}"),
@@ -541,7 +541,6 @@ async def product_tools(c: CallbackQuery):
         if p["status"] == "hidden": return await c.message.answer("Tovar yashirilgan (hidden).")
         value = "active" if sheets.is_pre(p) else "preorder"
         await asyncio.to_thread(sheets.set_product, pid, "status", value)
-        if value == "preorder": await asyncio.to_thread(sheets.set_product, pid, "stock_qty", 0)
         sheets.dirty = True
         p = await find_product(pid)
     text, kb = product_card(p)

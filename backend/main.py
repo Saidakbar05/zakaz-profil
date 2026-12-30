@@ -57,7 +57,7 @@ class NewOrder(BaseModel):
 
 @app.get("/api/products")
 def get_products(user=Depends(current_user)):
-    return [{k: v for k, v in p.items() if k not in ("photo_file_id", "photo_url", "stock_qty", "sotildi")}
+    return [{k: v for k, v in p.items() if k not in ("photo_file_id", "photo_url", "stock", "qoldiq", "stock_ishlatildi", "sotildi")}
             | {"photos": (len(local_photos(p["id"])) or len(sheets.photo_ids(p))), "price": sheets.num(p["price"]),
                "preorder": sheets.is_pre(p)}
             for p in sheets.products() if p["status"] != "hidden" and p["id"] != ""]
