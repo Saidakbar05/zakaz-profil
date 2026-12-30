@@ -38,7 +38,7 @@ def create_order(oid, user, cart, phone, mode="pickup", address="", point=None, 
                           **({"preorder": True} if sheets.is_pre(p) else {})})
         if not items: raise HTTPException(400, "Savat bo'sh")
         lines = "\n".join(f"• {i['name']}: {i['qty']:g} {i['unit']} = {format(i['sum'], ',').replace(',', ' ')}" for i in items)
-        used = [str(o["raqam"]) for o in orders + sheets.rows("Savdo")]
+        used = [str(o["raqam"]) for o in orders]
         number = max([int(x[2:]) for x in used if x.startswith("M-") and x[2:].isdigit()], default=100) + 1
         order = {"sana": sheets.now(), "raqam": f"M-{number}", "kalit": oid, "mijoz": user.get("first_name", ""), "telefon": phone,
                  "tovarlar": lines, "jami": sum(i["sum"] for i in items), "holat": sheets.NEW,
