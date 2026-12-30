@@ -5,7 +5,7 @@ from . import config
 
 HEADERS = {
  "Products": "id category name_short description price unit step_qty pack_info status photo_file_id photo_url sotildi stock qoldiq",
- "Buyurtmalar": "sana raqam mijoz telefon tovarlar jami holat user_id username items_json admin_id yangilandi admin_xabar yetkazish manzil tolov kalit mijoz_msg admin_msg chek taksi taksi_holat lokatsiya sorov sorov_msg xarita_manzil kuzatuv admin_chek_msg admin_chat",
+ "Buyurtmalar": "klient sana raqam mijoz telefon tovarlar jami holat user_id username items_json admin_id yangilandi admin_xabar yetkazish manzil tolov kalit mijoz_msg admin_msg chek taksi taksi_holat lokatsiya sorov sorov_msg xarita_manzil kuzatuv admin_chek_msg admin_chat",
  "Sorovlar": "sana user_id mijoz telefon product_id tovar miqdor birlik",
  "Mavzular": "user_id mijoz chat_id thread_id kutish savol_msg",
 }
@@ -49,7 +49,7 @@ def sheet(title):
 WIDTHS = {
  "Products": {"id": 50, "category": 220, "name_short": 260, "description": 360, "price": 100, "unit": 60,
               "step_qty": 70, "pack_info": 150, "status": 90, "stock": 90},
- "Buyurtmalar": {"sana": 140, "raqam": 150, "mijoz": 120, "telefon": 130, "tovarlar": 340, "jami": 110, "holat": 120,
+ "Buyurtmalar": {"klient": 250, "sana": 140, "raqam": 150, "tovarlar": 340, "jami": 110, "holat": 120,
                     "yetkazish": 120, "manzil": 260, "tolov": 130},
 }
 BLUE, WHITE = {"red": 0.11, "green": 0.21, "blue": 0.37}, {"red": 1, "green": 1, "blue": 1}
@@ -82,6 +82,10 @@ def repair():
         head = tabs["Products"].row_values(1)
         if "stock_qty" in head and "stock" not in head:
             tabs["Products"].update_cell(1, head.index("stock_qty") + 1, "stock")
+    if "Buyurtmalar" in tabs and "klient" not in tabs["Buyurtmalar"].row_values(1):  # birinchi ustun
+        book().batch_update({"requests": [{"insertDimension": {"range": {"sheetId": tabs["Buyurtmalar"].id,
+            "dimension": "COLUMNS", "startIndex": 0, "endIndex": 1}, "inheritFromBefore": False}}]})
+        tabs["Buyurtmalar"].update_acell("A1", "klient")
     old = [tabs[t] for t in ("Savdo", "Savdo_eski", "Mijozlar") if t in tabs]  # hammasi Buyurtmalarda bor
     if old: book().batch_update({"requests": [{"deleteSheet": {"sheetId": w.id}} for w in old]})
 
@@ -132,6 +136,9 @@ def tidy():
         head = ws.row_values(1)
         reqs += look(ws, meta, head, widths)
         m = meta.get(ws.id, {})
+        if title == "Buyurtmalar":  # mijoz ustuni doim ko'rinib turadi
+            reqs.append({"updateSheetProperties": {"properties": {"sheetId": ws.id,
+                "gridProperties": {"frozenColumnCount": 1}}, "fields": "gridProperties.frozenColumnCount"}})
         if title == "Products":  # id va sarlavhani tahrirlashda ogohlantirish
             reqs += [{"deleteProtectedRange": {"protectedRangeId": p["protectedRangeId"]}}
                      for p in m.get("protectedRanges", [])]
@@ -296,6 +303,40 @@ def hisobot(ws, meta, totals, table, waiting):
     reqs.append({"addProtectedRange": {"protectedRange": guard}})
     book().batch_update({"requests": reqs})
 
+def phone_key(v):
+    """+998 91 847-33-34 va 918473334 bitta mijoz."""
+    return re.sub(r"\D", "", str(v).removesuffix(".0"))[-9:]
+
+def client_label(o):
+    key = phone_key(o["telefon"])
+    return f"{o['mijoz']} · {'+998' + key if len(key) == 9 else key}"
+
+def group_orders(ws, orders):
+    """Buyurtmalar varag'ida har bir mijozning tarixi yonma-yon turadi (yangisi tepada)."""
+    if not orders: return
+    head = ws.row_values(1)
+    col, date = head.index("klient"), head.index("sana")
+    latest = {}  # bitta telefonga bitta yozuv: oxirgi ism
+    for o in sorted(orders, key=lambda o: str(o["sana"])):
+        latest[phone_key(o["telefon"])] = client_label(o)
+    data = ws.get_all_values(value_render_option="UNFORMATTED_VALUE")
+    phone = head.index("telefon")
+    labels = [[latest.get(phone_key(r[phone]), "") if len(r) > phone and r[phone] != "" else ""] for r in data[1:]]
+    area = {"sheetId": ws.id, "startRowIndex": 1, "endRowIndex": len(data), "startColumnIndex": 0,
+            "endColumnIndex": len(head)}
+    book().batch_update({"requests": [
+        {"updateCells": {"rows": [{"values": [_cell(v[0])]} for v in labels], "fields": "userEnteredValue",
+                         "start": {"sheetId": ws.id, "rowIndex": 1, "columnIndex": col}}},
+        {"sortRange": {"range": area, "sortSpecs": [{"dimensionIndex": col, "sortOrder": "ASCENDING"},
+                                                    {"dimensionIndex": date, "sortOrder": "DESCENDING"}]}}]})
+    names = ws.col_values(col + 1)[1:]
+    none, thick = {"style": "NONE"}, {"style": "SOLID_MEDIUM", "color": BLUE}
+    reqs = [{"updateBorders": {"range": area, "innerHorizontal": none, "bottom": none}}]
+    for i, name in enumerate(names):  # mijozlar orasiga qalin chiziq
+        if i and name != names[i - 1]:
+            reqs.append({"updateBorders": {"range": {**area, "startRowIndex": i + 1, "endRowIndex": i + 2}, "top": thick}})
+    book().batch_update({"requests": reqs})
+
 def ticked(grid):
     """Preorder jadvalida "Ha" tanlangan qatorlar: (telefon, tovar, sana vaqt)."""
     found, on, off = set(), False, 0
@@ -357,6 +398,7 @@ def report(force=False):
             if str(p["qoldiq"]) == "" or num(p["qoldiq"]) != now_left:
                 reqs.append(_update(pws, i, head.index("qoldiq"), now_left))
         if reqs: book().batch_update({"requests": reqs})
+        group_orders(sheet("Buyurtmalar"), orders)
     retry(f)
     dirty, _built = False, time.time()
 
@@ -414,9 +456,11 @@ def products(fresh=False):
     return _cache[1]
 
 def orders():
-    return retry(lambda: rows("Buyurtmalar"))
+    return sorted(retry(lambda: rows("Buyurtmalar")), key=lambda o: str(o["sana"]))
 
 def append(title, data):
+    global dirty
+    if title == "Buyurtmalar": dirty = True  # yangi qator mijozi yoniga tushishi kerak
     ws = sheet(title)
     ws.append_row([data.get(h, "") for h in ws.row_values(1)], table_range="A1")
 
