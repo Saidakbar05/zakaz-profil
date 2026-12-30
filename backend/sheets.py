@@ -1,4 +1,4 @@
-import json, re, threading, time, uuid
+import json, logging, re, threading, time, uuid
 from datetime import datetime, timedelta, timezone
 import gspread, requests
 from . import config
@@ -246,7 +246,7 @@ def hisobot(ws, meta, totals, table):
              {"addConditionalFormatRule": {"index": 0, "rule": {  # qoldiq stockning 20% idan kam: qizil
                  "ranges": [{"sheetId": sid, "startRowIndex": 4, "startColumnIndex": 4, "endColumnIndex": 5}],
                  "booleanRule": {"condition": {"type": "CUSTOM_FORMULA",
-                     "values": [{"userEnteredValue": "=AND($D5>0,$E5<$D5*0.2)"}]},
+                     "values": [{"userEnteredValue": "=($D5>0)*($E5*5<$D5)"}]},
                      "format": {"backgroundColor": {"red": 0.97, "green": 0.78, "blue": 0.78}}}}}}]
     for i, width in enumerate([320, 100, 130, 100, 100, 130, 130][:n]):
         reqs.append({"updateDimensionProperties": {"properties": {"pixelSize": width, "hiddenByUser": False},
@@ -331,7 +331,8 @@ def init():
     retry(f)
     retry(tidy)
     _tabs.clear()
-    report(force=True)
+    try: report(force=True)  # hisobot xatosi botni to'xtatmasin
+    except Exception: logging.exception("Hisobot yangilanmadi")
 
 def rows(title):
     """Sarlavhasi bo'sh ustunlar xalaqit bermaydi."""
