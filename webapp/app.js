@@ -91,14 +91,17 @@ function checkout() {
 let askId;
 function ask(id) {
   const p = byId(id); askId = id;
-  screen("ask", `<div class="box"><h3>${esc(p.name_short)}</h3>
+  screen("ask", `<div class="row">${pic(p)}<div class="info">
+    <div class="top"><b>${esc(p.name_short)}</b></div>
+    <div class="top"><div class="step"><button data-a="askstep" data-d="-1">−</button><input id="askqty" type="text" inputmode="decimal" value="${step(p)}"><button data-a="askstep" data-d="1">+</button></div><span class="sum" id="asksum">${money(p.price * step(p))}</span></div></div></div>
+    <div class="box">
     <small>Bu faqat so'rov (to'lov qilinmaydi).</small>
     <small>Faqat ${step(p)} ${esc(p.unit)} dan sotiladi</small>
-    <div class="step"><button data-a="askstep" data-d="-1">−</button><input id="askqty" type="text" inputmode="decimal" value="${step(p)}"><button data-a="askstep" data-d="1">+</button><small>${esc(p.unit)}</small></div>
     <input id="phone" type="tel" placeholder="Telefon raqamingiz (majburiy)" value="${esc(phone)}">
     <button class="outline" data-a="contact" id="tgphone" ${hasPhone() ? "hidden" : ""}>Raqamni Telegramdan olish</button>
     <button class="main" data-a="send">So'rov yuborish</button></div>`);
 }
+const askSum = () => $("#asksum").textContent = money(byId(askId).price * (Number($("#askqty").value.replace(",", ".")) || 0));
 // Yandex kalitlari. USE_YANDEX_ADDRESS = false qilinsa, manzil qidiruvi bepul OpenStreetMap'ga o'tadi.
 const USE_YANDEX_ADDRESS = true;
 const GEOCODER_KEY = "e25c40d8-a82b-4bf5-8a86-d440a4515d00", SUGGEST_KEY = "49ca6de5-e21b-475e-8ed0-ea09ebca2208";
@@ -244,7 +247,7 @@ function setQty(id, q) {
 }
 const actions = {
   home, info, orders, cart: basket, checkout, ask,
-  askstep: (id, d) => { const p = byId(askId); $("#askqty").value = Math.max(step(p), fit(p, Number($("#askqty").value) + d * step(p))); },
+  askstep: (id, d) => { const p = byId(askId); $("#askqty").value = Math.max(step(p), fit(p, Number($("#askqty").value) + d * step(p))); askSum(); },
   send: async () => {
     const p = byId(askId), qty = Number($("#askqty").value.replace(",", "."));
     phone = $("#phone").value.trim();
@@ -312,11 +315,12 @@ document.addEventListener("click", async e => {
   b.disabled = false;
 });
 document.addEventListener("change", e => { if (e.target.type === "number") setQty(e.target.dataset.id, e.target.value);
-  if (e.target.id === "askqty") { const p = byId(askId); e.target.value = fit(p, e.target.value.replace(",", ".")) || step(p); } });
+  if (e.target.id === "askqty") { const p = byId(askId); e.target.value = fit(p, e.target.value.replace(",", ".")) || step(p); askSum(); } });
 tg.BackButton.onClick(() => view === "checkout" ? basket() : home());
 document.addEventListener("input", e => {
   if (e.target.id === "phone") phone = e.target.value;
   if (e.target.id === "q") search(e.target.value);
+  if (e.target.id === "askqty") askSum();
   if (e.target.id === "phone") $("#tgphone").hidden = hasPhone();
 });
 $("#search").oninput = home;
