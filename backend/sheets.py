@@ -5,7 +5,7 @@ from . import config
 
 HEADERS = {
  "Products": "id category name_short description price unit step_qty pack_info status photo_file_id photo_url sotildi stock qoldiq",
- "Buyurtmalar": "klient sana raqam mijoz telefon tovarlar jami holat user_id username items_json admin_id yangilandi admin_xabar yetkazish manzil tolov kalit mijoz_msg admin_msg chek taksi taksi_holat lokatsiya sorov sorov_msg xarita_manzil kuzatuv admin_chek_msg admin_chat",
+ "Baza": "klient sana raqam mijoz telefon tovarlar jami holat user_id username items_json admin_id yangilandi admin_xabar yetkazish manzil tolov kalit mijoz_msg admin_msg chek taksi taksi_holat lokatsiya sorov sorov_msg xarita_manzil kuzatuv admin_chek_msg admin_chat",
  "Sorovlar": "sana user_id mijoz telefon product_id tovar miqdor birlik",
  "Mavzular": "user_id mijoz chat_id thread_id kutish savol_msg",
 }
@@ -49,7 +49,7 @@ def sheet(title):
 WIDTHS = {
  "Products": {"id": 50, "category": 220, "name_short": 260, "description": 360, "price": 100, "unit": 60,
               "step_qty": 70, "pack_info": 150, "status": 90, "stock": 90},
- "Buyurtmalar": {"klient": 250, "sana": 140, "raqam": 150, "tovarlar": 340, "jami": 110, "holat": 120,
+ "Baza": {"klient": 250, "sana": 140, "raqam": 150, "tovarlar": 340, "jami": 110, "holat": 120,
                     "yetkazish": 120, "manzil": 260, "tolov": 130},
 }
 BLUE, WHITE = {"red": 0.11, "green": 0.21, "blue": 0.37}, {"red": 1, "green": 1, "blue": 1}
@@ -82,11 +82,15 @@ def repair():
         head = tabs["Products"].row_values(1)
         if "stock_qty" in head and "stock" not in head:
             tabs["Products"].update_cell(1, head.index("stock_qty") + 1, "stock")
-    if "Buyurtmalar" in tabs and "klient" not in tabs["Buyurtmalar"].row_values(1):  # birinchi ustun
-        book().batch_update({"requests": [{"insertDimension": {"range": {"sheetId": tabs["Buyurtmalar"].id,
+    if "Buyurtmalar" in tabs and "Baza" not in tabs and "raqam" in tabs["Buyurtmalar"].row_values(1):
+        ws = tabs.pop("Buyurtmalar")  # bot ma'lumoti "Baza"da, "Buyurtmalar" endi admin ko'rinishi
+        ws.update_title("Baza")
+        tabs["Baza"] = ws
+    if "Baza" in tabs and "klient" not in tabs["Baza"].row_values(1):  # birinchi ustun
+        book().batch_update({"requests": [{"insertDimension": {"range": {"sheetId": tabs["Baza"].id,
             "dimension": "COLUMNS", "startIndex": 0, "endIndex": 1}, "inheritFromBefore": False}}]})
-        tabs["Buyurtmalar"].update_acell("A1", "klient")
-    old = [tabs[t] for t in ("Savdo", "Savdo_eski", "Mijozlar") if t in tabs]  # hammasi Buyurtmalarda bor
+        tabs["Baza"].update_acell("A1", "klient")
+    old = [tabs[t] for t in ("Savdo", "Savdo_eski", "Mijozlar", "Orders", "Stock_Logs", "Requests") if t in tabs]  # ishlatilmaydi
     if old: book().batch_update({"requests": [{"deleteSheet": {"sheetId": w.id}} for w in old]})
 
 def left(p):
@@ -127,7 +131,7 @@ def tidy():
     tabs = {w.title: w for w in book().worksheets()}
     meta = get_meta()
     reqs = []
-    for title in ("Orders", "Stock_Logs", "Requests", "Sorovlar"):
+    for title in ("Baza", "Mavzular", "Sorovlar"):
         if title in tabs:
             reqs.append({"updateSheetProperties": {"properties": {"sheetId": tabs[title].id, "hidden": True},
                                                    "fields": "hidden"}})
@@ -136,7 +140,7 @@ def tidy():
         head = ws.row_values(1)
         reqs += look(ws, meta, head, widths)
         m = meta.get(ws.id, {})
-        if title == "Buyurtmalar":  # mijoz ustuni doim ko'rinib turadi
+        if title == "Baza":  # mijoz ustuni doim ko'rinib turadi
             reqs.append({"updateSheetProperties": {"properties": {"sheetId": ws.id,
                 "gridProperties": {"frozenColumnCount": 1}}, "fields": "gridProperties.frozenColumnCount"}})
         if title == "Products":  # id va sarlavhani tahrirlashda ogohlantirish
@@ -146,9 +150,9 @@ def tidy():
                         {"startColumnIndex": head.index("id"), "endColumnIndex": head.index("id") + 1}):
                 reqs.append({"addProtectedRange": {"protectedRange": {"range": {"sheetId": ws.id, **rng},
                              "warningOnly": True}}})
-        if title in ("Products", "Buyurtmalar"):
+        if title in ("Products", "Baza"):
             reqs += [{"deleteConditionalFormatRule": {"sheetId": ws.id, "index": 0}}] * len(m.get("conditionalFormats", []))
-            colors, column = (COLORS, "holat") if title == "Buyurtmalar" else (STATUS, "status")
+            colors, column = (COLORS, "holat") if title == "Baza" else (STATUS, "status")
             k = head.index(column)
             if title == "Products":  # ro'yxatdan tanlanadi
                 reqs.append({"setDataValidation": {"range": {"sheetId": ws.id, "startRowIndex": 1,
@@ -160,6 +164,59 @@ def tidy():
                     "booleanRule": {"condition": {"type": "TEXT_EQ", "values": [{"userEnteredValue": text}]},
                                     "format": {"backgroundColor": {"red": r, "green": g, "blue": b}}}}}})
     if "Jami" in tabs: reqs.append({"deleteSheet": {"sheetId": tabs["Jami"].id}})
+    book().batch_update({"requests": reqs})
+
+def view():
+    """"Buyurtmalar": mijozni tanlaydigan ko'rinish. Formulalar Baza'dan o'zi yangilanadi."""
+    tabs = {w.title: w for w in book().worksheets()}
+    ws = tabs.get("Buyurtmalar") or book().add_worksheet("Buyurtmalar", 2000, 11)
+    head, sid = tabs["Baza"].row_values(1), ws.id
+    m = get_meta().get(sid, {})
+    last = re.sub(r"\d", "", gspread.utils.rowcol_to_a1(1, len(head)))
+    data, names = f"Baza!$A$2:${last}", "Baza!$A$2:$A"
+    cols = "; ".join(str(head.index(c) + 1) for c in
+                     ("sana", "raqam", "klient", "tovarlar", "jami", "holat", "tolov", "yetkazish", "manzil"))
+    rows_ = (f'=IFERROR(CHOOSECOLS(SORT(FILTER({data}; {names}<>""; ($B$1="Hammasi")+({names}=$B$1)); '
+             f'{head.index("sana") + 1}; FALSE); {cols}))')
+    total = ('="Buyurtmalar: "&COUNTA(B5:B)&" ta   |   Olgan: "&COUNTIF(F5:F; "Berildi")&" ta   |   Jami: "'
+             '&TEXT(SUMIF(F5:F; "Berildi"; E5:E); "#,##0")&" so\'m"')
+    def at(row, col, value, fmt=None):
+        key = "formulaValue" if value.startswith("=") else "stringValue"
+        cell = {"userEnteredValue": {key: value}, "userEnteredFormat": fmt or {}}
+        return {"updateCells": {"rows": [{"values": [cell]}], "fields": "userEnteredValue,userEnteredFormat",
+                                "start": {"sheetId": sid, "rowIndex": row, "columnIndex": col}}}
+    def area(r1, r2, c1, c2):
+        return {"sheetId": sid, "startRowIndex": r1, "endRowIndex": r2, "startColumnIndex": c1, "endColumnIndex": c2}
+    bold = {"textFormat": {"bold": True, "fontSize": 12}, "verticalAlignment": "MIDDLE"}
+    blue = {"backgroundColor": BLUE, "textFormat": {"bold": True, "foregroundColor": WHITE}, "verticalAlignment": "MIDDLE"}
+    reqs = [{"deleteConditionalFormatRule": {"sheetId": sid, "index": 0}}] * len(m.get("conditionalFormats", []))
+    reqs += [{"unmergeCells": {"range": {"sheetId": sid}}},
+             {"updateCells": {"range": {"sheetId": sid}, "fields": "userEnteredValue,userEnteredFormat,dataValidation"}},
+             {"repeatCell": {"range": {"sheetId": sid, "startRowIndex": 4}, "fields": "userEnteredFormat",
+              "cell": {"userEnteredFormat": {"verticalAlignment": "MIDDLE", "wrapStrategy": "WRAP"}}}},
+             {"repeatCell": {"range": {"sheetId": sid, "startRowIndex": 4, "startColumnIndex": 4, "endColumnIndex": 5},
+              "cell": {"userEnteredFormat": {"numberFormat": {"type": "NUMBER", "pattern": "#,##0"}}},
+              "fields": "userEnteredFormat.numberFormat"}},
+             at(0, 0, "Mijoz:", bold), at(0, 1, "Hammasi", bold | {"backgroundColor": LIGHT}), at(1, 0, total, bold)]
+    reqs += [at(3, i, t, blue) for i, t in enumerate(
+        ("Sana", "Raqam", "Mijoz", "Tovarlar", "Summa", "Holat", "To'lov", "Yetkazish", "Manzil"))]
+    reqs += [at(4, 0, rows_, {"verticalAlignment": "MIDDLE"}), at(0, 10, "Hammasi"),
+             at(1, 10, f'=IFERROR(SORT(UNIQUE(FILTER({names}; {names}<>""))))'),
+             {"mergeCells": {"range": area(0, 1, 1, 4), "mergeType": "MERGE_ALL"}},
+             {"mergeCells": {"range": area(1, 2, 0, 9), "mergeType": "MERGE_ALL"}},
+             {"setDataValidation": {"range": area(0, 1, 1, 4), "rule": {"strict": True, "showCustomUi": True,
+              "condition": {"type": "ONE_OF_RANGE", "values": [{"userEnteredValue": "=$K$1:$K"}]}}}},
+             {"updateSheetProperties": {"properties": {"sheetId": sid, "index": 1,
+              "gridProperties": {"frozenRowCount": 4}}, "fields": "index,gridProperties.frozenRowCount"}}]
+    for i, width in enumerate((140, 150, 230, 340, 100, 120, 120, 110, 240, 20, 250)):
+        reqs.append({"updateDimensionProperties": {"properties": {"pixelSize": width, "hiddenByUser": i > 8},
+            "fields": "pixelSize,hiddenByUser",
+            "range": {"sheetId": sid, "dimension": "COLUMNS", "startIndex": i, "endIndex": i + 1}}})
+    for text, (r, g, b) in COLORS.items():
+        reqs.append({"addConditionalFormatRule": {"index": 0, "rule": {"ranges": [{"sheetId": sid,
+            "startRowIndex": 4, "startColumnIndex": 5, "endColumnIndex": 6}], "booleanRule": {
+            "condition": {"type": "TEXT_EQ", "values": [{"userEnteredValue": text}]},
+            "format": {"backgroundColor": {"red": r, "green": g, "blue": b}}}}}})
     book().batch_update({"requests": reqs})
 
 def build_report(prods, orders, requests=()):
@@ -312,16 +369,16 @@ def client_label(o):
     return f"{o['mijoz']} · {'+998' + key if len(key) == 9 else key}"
 
 def group_orders(ws, orders):
-    """Buyurtmalar varag'ida har bir mijozning tarixi yonma-yon turadi (yangisi tepada)."""
+    """Baza varag'ida har bir mijozning tarixi yonma-yon turadi (yangisi tepada)."""
     if not orders: return
     head = ws.row_values(1)
     col, date = head.index("klient"), head.index("sana")
-    latest = {}  # bitta telefonga bitta yozuv: oxirgi ism
+    latest = {}  # bitta Telegram hisobiga bitta yozuv: oxirgi ism va telefon
     for o in sorted(orders, key=lambda o: str(o["sana"])):
-        latest[phone_key(o["telefon"])] = client_label(o)
+        latest[str(o["user_id"]).removesuffix(".0")] = client_label(o)
     data = ws.get_all_values(value_render_option="UNFORMATTED_VALUE")
-    phone = head.index("telefon")
-    labels = [[latest.get(phone_key(r[phone]), "") if len(r) > phone and r[phone] != "" else ""] for r in data[1:]]
+    uid = head.index("user_id")
+    labels = [[latest.get(str(r[uid]).removesuffix(".0"), "") if len(r) > uid else ""] for r in data[1:]]
     area = {"sheetId": ws.id, "startRowIndex": 1, "endRowIndex": len(data), "startColumnIndex": 0,
             "endColumnIndex": len(head)}
     book().batch_update({"requests": [
@@ -380,7 +437,7 @@ def report(force=False):
     global dirty, _built
     if not (force or dirty or time.time() - _built > 300): return
     def f():
-        prods, orders = rows("Products"), rows("Buyurtmalar")
+        prods, orders = rows("Products"), rows("Baza")
         tabs = {w.title: w for w in book().worksheets()}
         ws = tabs.get("Hisobot") or book().add_worksheet("Hisobot", 500, 10)
         if "Hisobot" in tabs: clear_requests(ws)
@@ -398,7 +455,7 @@ def report(force=False):
             if str(p["qoldiq"]) == "" or num(p["qoldiq"]) != now_left:
                 reqs.append(_update(pws, i, head.index("qoldiq"), now_left))
         if reqs: book().batch_update({"requests": reqs})
-        group_orders(sheet("Buyurtmalar"), orders)
+        group_orders(sheet("Baza"), orders)
     retry(f)
     dirty, _built = False, time.time()
 
@@ -436,6 +493,7 @@ def init():
                 ws.update(range_name=gspread.utils.rowcol_to_a1(1, len(head) + 1), values=[miss])
     retry(f)
     retry(tidy)
+    retry(view)
     _tabs.clear()
     try: report(force=True)  # hisobot xatosi botni to'xtatmasin
     except Exception: logging.exception("Hisobot yangilanmadi")
@@ -456,11 +514,11 @@ def products(fresh=False):
     return _cache[1]
 
 def orders():
-    return sorted(retry(lambda: rows("Buyurtmalar")), key=lambda o: str(o["sana"]))
+    return sorted(retry(lambda: rows("Baza")), key=lambda o: str(o["sana"]))
 
 def append(title, data):
     global dirty
-    if title == "Buyurtmalar": dirty = True  # yangi qator mijozi yoniga tushishi kerak
+    if title == "Baza": dirty = True  # yangi qator mijozi yoniga tushishi kerak
     ws = sheet(title)
     ws.append_row([data.get(h, "") for h in ws.row_values(1)], table_range="A1")
 
@@ -476,14 +534,14 @@ def change(oid, allowed, status, admin_id, extra=None, check=None):
     """Holatni o'zgartiradi. Qaytaradi: (order yoki None, xato matni).
     "Berildi" bo'lganda savdo, sotildi va jami tushum bitta so'rovda yoziladi."""
     def f():
-        data = rows("Buyurtmalar")
+        data = rows("Baza")
         i = next((i for i, o in enumerate(data) if str(o["raqam"]) == oid), None)
         if i is None: return None, "Buyurtma topilmadi"
         order = data[i]
         if order["holat"] not in allowed: return None, f"Allaqachon: {order['holat']}"
         if check and (err := check(order)): return None, err
         upd = {"holat": status, "admin_id": admin_id, "yangilandi": now(), **(extra or {})}
-        ows, head = sheet("Buyurtmalar"), header("Buyurtmalar")
+        ows, head = sheet("Baza"), header("Baza")
         reqs = [_update(ows, i + 1, head.index(k), v) for k, v in upd.items()]
         book().batch_update({"requests": reqs})
         global dirty
@@ -493,9 +551,9 @@ def change(oid, allowed, status, admin_id, extra=None, check=None):
 
 def update(oid, values):
     def f():
-        for i, o in enumerate(rows("Buyurtmalar")):
+        for i, o in enumerate(rows("Baza")):
             if str(o["raqam"]) == oid:
-                ws, head = sheet("Buyurtmalar"), header("Buyurtmalar")
+                ws, head = sheet("Baza"), header("Baza")
                 book().batch_update({"requests": [_update(ws, i + 1, head.index(k), v) for k, v in values.items()]})
                 return
     retry(f)
