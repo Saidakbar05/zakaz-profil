@@ -5,7 +5,7 @@ from . import config
 
 HEADERS = {
  "Products": "id category name_short description price unit step_qty pack_info status photo_file_id photo_url sotildi stock qoldiq",
- "Buyurtmalar": "sana raqam mijoz telefon tovarlar jami holat user_id username items_json admin_id yangilandi admin_xabar yetkazish manzil tolov kalit mijoz_msg admin_msg chek taksi taksi_holat lokatsiya sorov sorov_msg xarita_manzil kuzatuv admin_chek_msg admin_chat",
+ "Buyurtmalar": "sana raqam mijoz telefon tovarlar jami holat user_id username items_json admin_id yangilandi admin_xabar yetkazish manzil tolov kalit mijoz_msg admin_msg chek taksi taksi_holat lokatsiya sorov sorov_msg xarita_manzil kuzatuv admin_chek_msg admin_chat tozalandi",
  "Mavzular": "user_id mijoz chat_id thread_id kutish savol_msg",
 }
 NEW, OK, ROAD, DONE, CANCEL = "Yangi", "Tasdiqlandi", "Yo'lda", "Berildi", "Bekor qilindi"
@@ -47,7 +47,7 @@ def sheet(title):
 
 WIDTHS = {
  "Products": {"id": 50, "category": 220, "name_short": 260, "description": 360, "price": 100, "unit": 60,
-              "step_qty": 70, "pack_info": 150, "status": 90, "sotildi": 90, "stock": 90, "qoldiq": 90},
+              "step_qty": 70, "pack_info": 150, "status": 90, "stock": 90},
  "Buyurtmalar": {"sana": 140, "raqam": 150, "mijoz": 120, "telefon": 130, "tovarlar": 340, "jami": 110, "holat": 120,
                     "yetkazish": 120, "manzil": 260, "tolov": 130},
 }
@@ -165,29 +165,34 @@ def build_report(prods, orders):
     for s in sales:
         t = item(s["tovar"], s["birlik"])
         t["qty"] += num(s["miqdor"]); t["sum"] += num(s["summa"])
+    pre = []
     for o in orders:
-        if o["holat"] == CANCEL: continue
+        if o["holat"] in (CANCEL, DONE): continue  # faqat yopilmaganlari
+        cleared = str(o.get("tozalandi", "")).split("|")
         for i in json.loads(o["items_json"] or "[]"):
-            if i.get("preorder"):
+            if i.get("preorder") and i["name"] not in cleared:
                 t = item(i["name"], i["unit"])
                 t["ask"] += i["qty"]; t["who"].add(o["user_id"])
+                pre.append({"tovar": i["name"], "mijoz": o["mijoz"], "telefon": str(o["telefon"]), "miqdor": i["qty"],
+                            "unit": i["unit"], "sana": str(o["sana"])[:16], "raqam": o["raqam"]})
+    pre.sort(key=lambda r: (r["tovar"], str(r["mijoz"]), r["sana"]))
     table = []
     for name, t in sorted(stats.items(), key=lambda x: -x[1]["sum"]):
         p = t["p"]
         table.append([name, t["qty"], t["sum"], num(p.get("stock", 0)) if p else "", left(p | {"sotildi": t["qty"]}) if p else "",
                       t["ask"] or "", len(t["who"]) or "", t["unit"]])
     totals = (len({s["raqam"] for s in sales}), sum(num(s["summa"]) for s in sales))
-    return (totals, table), {name: t["qty"] for name, t in stats.items()}
+    return (totals, table, pre), {name: t["qty"] for name, t in stats.items()}
 
 def unit_fmt(v, unit):
     """96 m, 2.5 m (butun sonda ortiqcha vergul chiqmasin)."""
     return {"numberFormat": {"type": "NUMBER", "pattern": ('#,##0' if num(v) == int(num(v)) else '#,##0.##') + f' "{unit}"'}}
 
-def hisobot(ws, meta, totals, table):
+def hisobot(ws, meta, totals, table, waiting):
     """Hisobot varag'ini bitta so'rovda qaytadan chizadi."""
     m, sid = meta.get(ws.id, {}), ws.id
     pre = any(r[5] for r in table)
-    head = ["Tovar", "Sotildi", "Summa", "Stock", "Qoldiq"] + (["Preorder miqdor", "Preorder mijoz"] if pre else [])
+    head = ["Tovar", "Sotildi", "Stock", "Qoldiq"] + (["Preorder miqdor", "Preorder mijoz"] if pre else []) + ["Summa"]
     n = len(head)
     def cell(v, fmt=None):
         c = _cell(v)
@@ -205,33 +210,70 @@ def hisobot(ws, meta, totals, table):
             [cell(totals[0], big | num_fmt('#,##0 "ta"')), cell(totals[1], big | num_fmt("#,##0"))] + [cell("", big)] * rest, [],
             [cell(h, blue) for h in head]]
     for r in table:
-        row = [cell(r[0]), cell(r[1], unit_fmt(r[1], r[7])), cell(r[2], num_fmt("#,##0")),
-               cell(r[3], unit_fmt(r[3], r[7])), cell(r[4], unit_fmt(r[4], r[7]))]
+        row = [cell(r[0]), cell(r[1], unit_fmt(r[1], r[7])), cell(r[3], unit_fmt(r[3], r[7])),
+               cell(r[4], unit_fmt(r[4], r[7]))]
         if pre: row += [cell(r[5], unit_fmt(r[5], r[7])), cell(r[6])]
-        grid.append(row)
+        grid.append(row + [cell(r[2], num_fmt("#,##0"))])
+    boxes = None
+    if waiting:
+        grid += [[], [cell("PREORDERLAR", {"textFormat": {"bold": True, "fontSize": 14}})],
+                 [cell(h, blue) for h in ("Tovar", "Mijoz", "Telefon", "Miqdor", "Sana", "Buyurtma", "Tozalash")]]
+        first = len(grid)
+        for r in waiting:
+            grid.append([cell(r["tovar"]), cell(r["mijoz"]), cell(r["telefon"]),
+                         cell(r["miqdor"], unit_fmt(r["miqdor"], r["unit"])), cell(r["sana"]), cell(r["raqam"]),
+                         {"userEnteredValue": {"boolValue": False}, "dataValidation": {"condition": {"type": "BOOLEAN"}}}])
+        boxes = {"sheetId": sid, "startRowIndex": first, "endRowIndex": len(grid),
+                 "startColumnIndex": 6, "endColumnIndex": 7}
     reqs = [{"deleteBanding": {"bandedRangeId": b["bandedRangeId"]}} for b in m.get("bandedRanges", [])]
     reqs += [{"deleteConditionalFormatRule": {"sheetId": sid, "index": 0}}] * len(m.get("conditionalFormats", []))
     reqs += [{"clearBasicFilter": {"sheetId": sid}}, {"unmergeCells": {"range": {"sheetId": sid}}},
-             {"updateCells": {"range": {"sheetId": sid}, "fields": "userEnteredValue,userEnteredFormat"}},
+             {"updateCells": {"range": {"sheetId": sid}, "fields": "userEnteredValue,userEnteredFormat,dataValidation"}},
              {"updateSheetProperties": {"properties": {"sheetId": sid, "index": 0, "gridProperties": {"frozenRowCount": 0}},
                                         "fields": "index,gridProperties.frozenRowCount"}},
-             {"updateCells": {"rows": [{"values": r} for r in grid], "fields": "userEnteredValue,userEnteredFormat",
+             {"updateCells": {"rows": [{"values": r} for r in grid], "fields": "userEnteredValue,userEnteredFormat,dataValidation",
                               "start": {"sheetId": sid, "rowIndex": 0, "columnIndex": 0}}},
              {"addConditionalFormatRule": {"index": 0, "rule": {  # qoldiq stockning 20% idan kam: qizil
-                 "ranges": [{"sheetId": sid, "startRowIndex": 4, "startColumnIndex": 4, "endColumnIndex": 5}],
+                 "ranges": [{"sheetId": sid, "startRowIndex": 4, "endRowIndex": 4 + len(table),
+                             "startColumnIndex": 3, "endColumnIndex": 4}],
                  "booleanRule": {"condition": {"type": "CUSTOM_FORMULA",
-                     "values": [{"userEnteredValue": "=($D5>0)*($E5*5<$D5)"}]},
+                     "values": [{"userEnteredValue": "=($C5>0)*($D5*5<$C5)"}]},
                      "format": {"backgroundColor": {"red": 0.97, "green": 0.78, "blue": 0.78}}}}}}]
     for row, height in ((0, 30), (1, 56)):
         reqs.append({"mergeCells": {"mergeType": "MERGE_ALL", "range": {"sheetId": sid, "startRowIndex": row,
                      "endRowIndex": row + 1, "startColumnIndex": 1, "endColumnIndex": n}}})
         reqs.append({"updateDimensionProperties": {"properties": {"pixelSize": height}, "fields": "pixelSize",
             "range": {"sheetId": sid, "dimension": "ROWS", "startIndex": row, "endIndex": row + 1}}})
-    for i, width in enumerate([320, 100, 130, 100, 100, 130, 130][:n]):
+    for i, width in enumerate([320, 150, 130, 110, 130, 110, 130]):
         reqs.append({"updateDimensionProperties": {"properties": {"pixelSize": width, "hiddenByUser": False},
             "fields": "pixelSize,hiddenByUser",
             "range": {"sheetId": sid, "dimension": "COLUMNS", "startIndex": i, "endIndex": i + 1}}})
+    reqs += [{"deleteProtectedRange": {"protectedRangeId": x["protectedRangeId"]}} for x in m.get("protectedRanges", [])]
+    guard = {"range": {"sheetId": sid}, "warningOnly": True}  # faqat Tozalash kataklari ochiq
+    if boxes: guard["unprotectedRanges"] = [boxes]
+    reqs.append({"addProtectedRange": {"protectedRange": guard}})
     book().batch_update({"requests": reqs})
+
+def ticked(grid):
+    """Tozalash belgilangan qatorlar: (buyurtma raqami, tovar)."""
+    found, on = [], False
+    for r in grid:
+        r = list(r) + [""] * 7
+        if r[6] == "Tozalash": on = True
+        elif on and str(r[6]).upper() == "TRUE": found.append((str(r[5]), r[0]))
+    return found
+
+def clear_preorders(ws, orders):
+    marks = ticked(ws.get_all_values(value_render_option="UNFORMATTED_VALUE"))
+    if not marks: return
+    ows, col = sheet("Buyurtmalar"), header("Buyurtmalar").index("tozalandi")
+    reqs = []
+    for i, o in enumerate(orders, 1):
+        names = [n for oid, n in marks if oid == str(o["raqam"])]
+        if names:
+            o["tozalandi"] = "|".join([x for x in str(o.get("tozalandi", "")).split("|") if x] + names)
+            reqs.append(_update(ows, i, col, o["tozalandi"]))
+    if reqs: book().batch_update({"requests": reqs})
 
 def report(force=False):
     """Hisobot varag'ini, sotildi va qoldiq ustunlarini yangilaydi."""
@@ -239,10 +281,14 @@ def report(force=False):
     if not (force or dirty or time.time() - _built > 300): return
     def f():
         prods, orders = rows("Products"), rows("Buyurtmalar")
-        table, sold = build_report(prods, orders)
         tabs = {w.title: w for w in book().worksheets()}
-        meta = get_meta()
         ws = tabs.get("Hisobot") or book().add_worksheet("Hisobot", 500, 10)
+        if "Hisobot" in tabs: clear_preorders(ws, orders)
+        table, sold = build_report(prods, orders)
+        meta = get_meta()
+        need = len(table[1]) + len(table[2]) + 20
+        if need > ws.row_count: ws.add_rows(need - ws.row_count + 100)
+        if ws.col_count < 7: ws.add_cols(7 - ws.col_count)
         hisobot(ws, meta, *table)
         pws, head, reqs = sheet("Products"), header("Products"), []
         for i, p in enumerate(prods, 1):
