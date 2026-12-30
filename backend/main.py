@@ -99,7 +99,7 @@ class Ask(BaseModel):
 @app.post("/api/requests")
 async def new_request(a: Ask, user=Depends(current_user)):
     d = await asyncio.to_thread(create_request, user, a.product_id, a.qty, a.phone)
-    text = f"🔎 Yangi so'rov: {d['tovar']}, {d['miqdor']:g} {d['birlik']}\n{d['mijoz']}, {d['telefon']}"
+    text = f"🔎 Yangi so'rov: {d['tovar']}, {d['miqdor']:g} {d['birlik']}\n{d['mijoz']}{' (@' + user['username'] + ')' if user.get('username') else ''}, {d['telefon']}"
     try: await tg.to_topic("preorder", "📦 Preorder so'rovlar", lambda thread: tg.bot.send_message(
              config.ADMIN_CHAT_ID, text, parse_mode=None, message_thread_id=thread))
     except Exception: logging.exception("So'rov adminga yuborilmadi")
