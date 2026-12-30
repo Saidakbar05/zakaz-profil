@@ -16,7 +16,7 @@ def current_user(x_init_data: str = Header("")):
 def create_order(oid, user, cart, phone, mode="pickup", address="", point=None, place=""):
     """Narx faqat jadvaldan olinadi."""
     def f():
-        orders = sheets.rows("Buyurtmalar")
+        orders = sheets.rows("Baza")
         old = next((o for o in orders if oid in (str(o.get("kalit", "")), str(o["raqam"]))), None)
         if old:
             if str(old["user_id"]) != str(user["id"]): raise HTTPException(409, "Raqam band")
@@ -47,7 +47,7 @@ def create_order(oid, user, cart, phone, mode="pickup", address="", point=None, 
                                   "lokatsiya": f"https://maps.google.com/?q={point[0]:.6f},{point[1]:.6f}" if delivery and point else "",
                  "user_id": user["id"], "username": user.get("username", ""),
                  "items_json": json.dumps(items, ensure_ascii=False)}
-        sheets.append("Buyurtmalar", order)
+        sheets.append("Baza", order)
         sheets.dirty = True
         return order
     return sheets.retry(f)
