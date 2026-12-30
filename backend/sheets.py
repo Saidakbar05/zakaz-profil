@@ -166,6 +166,8 @@ def tidy():
     if "Jami" in tabs: reqs.append({"deleteSheet": {"sheetId": tabs["Jami"].id}})
     book().batch_update({"requests": reqs})
 
+ALL = "Hamma mijozlar"
+
 def view():
     """"Buyurtmalar": mijozni tanlaydigan ko'rinish. Formulalar Baza'dan o'zi yangilanadi."""
     tabs = {w.title: w for w in book().worksheets()}
@@ -176,10 +178,10 @@ def view():
     data, names = f"Baza!$A$2:${last}", "Baza!$A$2:$A"
     cols = "; ".join(str(head.index(c) + 1) for c in
                      ("sana", "raqam", "klient", "tovarlar", "jami", "holat", "tolov", "yetkazish", "manzil"))
-    rows_ = (f'=IFERROR(CHOOSECOLS(SORT(FILTER({data}; {names}<>""; ($B$1="Hammasi")+({names}=$B$1)); '
-             f'{head.index("sana") + 1}; FALSE); {cols}))')
-    total = ('="Buyurtmalar: "&COUNTA(B5:B)&" ta   |   Olgan: "&COUNTIF(F5:F; "Berildi")&" ta   |   Jami: "'
-             '&TEXT(SUMIF(F5:F; "Berildi"; E5:E); "#,##0")&" so\'m"')
+    rows_ = (f'=IFERROR(LET(t; CHOOSECOLS(SORT(FILTER({data}; {names}<>""; ($A$1="{ALL}")+({names}=$A$1)); '
+             f'{head.index("sana") + 1}; FALSE); {cols}); '
+             'HSTACK(ARRAYFORMULA(REGEXREPLACE(TO_TEXT(CHOOSECOLS(t; 1)); " .*$"; "")); '
+             'CHOOSECOLS(t; 2; 3; 4; 5; 6; 7; 8; 9))))')
     def at(row, col, value, fmt=None):
         key = "formulaValue" if value.startswith("=") else "stringValue"
         cell = {"userEnteredValue": {key: value}, "userEnteredFormat": fmt or {}}
@@ -192,29 +194,35 @@ def view():
     reqs = [{"deleteConditionalFormatRule": {"sheetId": sid, "index": 0}}] * len(m.get("conditionalFormats", []))
     reqs += [{"unmergeCells": {"range": {"sheetId": sid}}},
              {"updateCells": {"range": {"sheetId": sid}, "fields": "userEnteredValue,userEnteredFormat,dataValidation"}},
-             {"repeatCell": {"range": {"sheetId": sid, "startRowIndex": 4}, "fields": "userEnteredFormat",
+             {"repeatCell": {"range": {"sheetId": sid, "startRowIndex": 3}, "fields": "userEnteredFormat",
               "cell": {"userEnteredFormat": {"verticalAlignment": "MIDDLE", "wrapStrategy": "WRAP"}}}},
-             {"repeatCell": {"range": {"sheetId": sid, "startRowIndex": 4, "startColumnIndex": 4, "endColumnIndex": 5},
+             {"repeatCell": {"range": {"sheetId": sid, "startRowIndex": 3, "startColumnIndex": 4, "endColumnIndex": 5},
               "cell": {"userEnteredFormat": {"numberFormat": {"type": "NUMBER", "pattern": "#,##0"}}},
               "fields": "userEnteredFormat.numberFormat"}},
-             at(0, 0, "Mijoz:", bold), at(0, 1, "Hammasi", bold | {"backgroundColor": LIGHT}), at(1, 0, total, bold)]
-    reqs += [at(3, i, t, blue) for i, t in enumerate(
+             at(0, 0, ALL, bold | {"backgroundColor": LIGHT})]
+    reqs += [at(2, i, t, blue) for i, t in enumerate(
         ("Sana", "Raqam", "Mijoz", "Tovarlar", "Summa", "Holat", "To'lov", "Yetkazish", "Manzil"))]
-    reqs += [at(4, 0, rows_, {"verticalAlignment": "MIDDLE"}), at(0, 10, "Hammasi"),
+    reqs += [at(3, 0, rows_, {"verticalAlignment": "MIDDLE"}), at(0, 10, ALL),
              at(1, 10, f'=IFERROR(SORT(UNIQUE(FILTER({names}; {names}<>""))))'),
-             {"mergeCells": {"range": area(0, 1, 1, 4), "mergeType": "MERGE_ALL"}},
-             {"mergeCells": {"range": area(1, 2, 0, 9), "mergeType": "MERGE_ALL"}},
-             {"setDataValidation": {"range": area(0, 1, 1, 4), "rule": {"strict": True, "showCustomUi": True,
+             {"mergeCells": {"range": area(0, 1, 0, 3), "mergeType": "MERGE_ALL"}},
+             {"setDataValidation": {"range": area(0, 1, 0, 3), "rule": {"strict": True, "showCustomUi": True,
               "condition": {"type": "ONE_OF_RANGE", "values": [{"userEnteredValue": "=$K$1:$K"}]}}}},
              {"updateSheetProperties": {"properties": {"sheetId": sid, "index": 1,
-              "gridProperties": {"frozenRowCount": 4}}, "fields": "index,gridProperties.frozenRowCount"}}]
+              "gridProperties": {"frozenRowCount": 3}}, "fields": "index,gridProperties.frozenRowCount"}}]
     for i, width in enumerate((140, 150, 230, 340, 100, 120, 120, 110, 240, 20, 250)):
         reqs.append({"updateDimensionProperties": {"properties": {"pixelSize": width, "hiddenByUser": i > 8},
             "fields": "pixelSize,hiddenByUser",
             "range": {"sheetId": sid, "dimension": "COLUMNS", "startIndex": i, "endIndex": i + 1}}})
+    frame = {"style": "SOLID_THICK", "color": {"red": 0.9, "green": 0.45, "blue": 0}}
+    reqs.append({"updateBorders": {"range": area(0, 3, 0, 9),  # qotirilgan qism ramkada
+                 **{k: frame for k in ("top", "bottom", "left", "right")}}})
+    reqs.append({"addConditionalFormatRule": {"index": 0, "rule": {"ranges": [{"sheetId": sid,
+        "startRowIndex": 3, "startColumnIndex": 6, "endColumnIndex": 7}], "booleanRule": {
+        "condition": {"type": "TEXT_EQ", "values": [{"userEnteredValue": "To'landi"}]},
+        "format": {"backgroundColor": dict(zip(("red", "green", "blue"), COLORS["Berildi"]))}}}}})
     for text, (r, g, b) in COLORS.items():
         reqs.append({"addConditionalFormatRule": {"index": 0, "rule": {"ranges": [{"sheetId": sid,
-            "startRowIndex": 4, "startColumnIndex": 5, "endColumnIndex": 6}], "booleanRule": {
+            "startRowIndex": 3, "startColumnIndex": 5, "endColumnIndex": 6}], "booleanRule": {
             "condition": {"type": "TEXT_EQ", "values": [{"userEnteredValue": text}]},
             "format": {"backgroundColor": {"red": r, "green": g, "blue": b}}}}}})
     book().batch_update({"requests": reqs})
