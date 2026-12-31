@@ -219,6 +219,7 @@ def view():
              {"mergeCells": {"range": area(0, 1, 0, 3), "mergeType": "MERGE_ALL"}},
              {"setDataValidation": {"range": area(0, 1, 0, 3), "rule": {"strict": True, "showCustomUi": True,
               "condition": {"type": "ONE_OF_RANGE", "values": [{"userEnteredValue": "=$K$1:$K"}]}}}},
+             {"updateSheetProperties": {"properties": {"sheetId": tabs["Products"].id, "index": 0}, "fields": "index"}},
              {"updateSheetProperties": {"properties": {"sheetId": sid, "index": 1,
               "gridProperties": {"frozenRowCount": 3}}, "fields": "index,gridProperties.frozenRowCount"}}]
     for i, width in enumerate((110, 130, 230, 390, 110, 130, 110, 110, 240, 20, 250)):
@@ -266,6 +267,9 @@ def view():
             "startRowIndex": 3, "startColumnIndex": 5, "endColumnIndex": 6}], "booleanRule": {
             "condition": {"type": "TEXT_EQ", "values": [{"userEnteredValue": text}]},
             "format": {"backgroundColor": {"red": r, "green": g, "blue": b}}}}}})
+    reqs += [{"deleteProtectedRange": {"protectedRangeId": x["protectedRangeId"]}} for x in m.get("protectedRanges", [])]
+    reqs.append({"addProtectedRange": {"protectedRange": {"range": {"sheetId": sid}, "warningOnly": True,  # qulf
+                 "unprotectedRanges": [area(0, 1, 0, 3), area(1, 2, 0, 3)]}}})  # ikkita tanlov ochiq
     book().batch_update({"requests": reqs})
 
 def build_report(prods, orders, requests=()):
@@ -368,8 +372,8 @@ def hisobot(ws, meta, totals, table, waiting):
     reqs += [{"deleteConditionalFormatRule": {"sheetId": sid, "index": 0}}] * len(m.get("conditionalFormats", []))
     reqs += [{"clearBasicFilter": {"sheetId": sid}}, {"unmergeCells": {"range": {"sheetId": sid}}},
              {"updateCells": {"range": {"sheetId": sid}, "fields": "userEnteredValue,userEnteredFormat,dataValidation"}},
-             {"updateSheetProperties": {"properties": {"sheetId": sid, "index": 0, "gridProperties": {"frozenRowCount": 0, "hideGridlines": True}},
-                                        "fields": "index,gridProperties.frozenRowCount,gridProperties.hideGridlines"}},
+             {"updateSheetProperties": {"properties": {"sheetId": sid, "gridProperties": {"frozenRowCount": 0, "hideGridlines": True}},
+                                        "fields": "gridProperties.frozenRowCount,gridProperties.hideGridlines"}},
              {"updateCells": {"rows": [{"values": r} for r in grid], "fields": "userEnteredValue,userEnteredFormat,dataValidation",
                               "start": {"sheetId": sid, "rowIndex": 0, "columnIndex": 0}}},
              {"addConditionalFormatRule": {"index": 0, "rule": {  # qoldiq stockning 20% idan kam: qizil
