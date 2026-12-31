@@ -167,6 +167,7 @@ def tidy():
     book().batch_update({"requests": reqs})
 
 ALL = "Hamma mijozlar"
+ANY = "Hamma holatlar"
 
 def view():
     """"Buyurtmalar": mijozni tanlaydigan ko'rinish. Formulalar Baza'dan o'zi yangilanadi."""
@@ -176,9 +177,12 @@ def view():
     m = get_meta().get(sid, {})
     last = re.sub(r"\d", "", gspread.utils.rowcol_to_a1(1, len(head)))
     data, names = f"Baza!$A$2:${last}", "Baza!$A$2:$A"
+    def col(name):
+        c = re.sub(r"\d", "", gspread.utils.rowcol_to_a1(1, head.index(name) + 1))
+        return f"Baza!${c}$2:${c}"
     cols = "; ".join(str(head.index(c) + 1) for c in
                      ("sana", "raqam", "klient", "tovarlar", "jami", "holat", "tolov", "yetkazish", "manzil"))
-    rows_ = (f'=IFERROR(LET(t; CHOOSECOLS(SORT(FILTER({data}; {names}<>""; ($A$1="{ALL}")+({names}=$A$1)); '
+    rows_ = (f'=IFERROR(LET(t; CHOOSECOLS(SORT(FILTER({data}; {names}<>""; ($A$1="{ALL}")+({names}=$A$1); ($A$2="{ANY}")+({col("holat")}=$A$2)); '
              f'{head.index("sana") + 1}; FALSE); {cols}); '
              'HSTACK(ARRAYFORMULA(REGEXREPLACE(TO_TEXT(CHOOSECOLS(t; 1)); " .*$"; "")); '
              'CHOOSECOLS(t; 2; 3; 4; 5; 6; 7; 8; 9))))')
@@ -190,9 +194,8 @@ def view():
     def area(r1, r2, c1, c2):
         return {"sheetId": sid, "startRowIndex": r1, "endRowIndex": r2, "startColumnIndex": c1, "endColumnIndex": c2}
     top_bg = {"red": 240 / 255, "green": 244 / 255, "blue": 249 / 255}  # 1-qator foni
-    navy = {"red": 31 / 255, "green": 42 / 255, "blue": 61 / 255}  # sarlavha qatori
     bold = {"textFormat": {"bold": True, "fontSize": 12}, "verticalAlignment": "MIDDLE"}
-    blue = {"backgroundColor": navy, "textFormat": {"bold": True, "foregroundColor": WHITE}, "verticalAlignment": "MIDDLE"}
+    blue = {"backgroundColor": BLUE, "textFormat": {"bold": True, "foregroundColor": WHITE}, "verticalAlignment": "MIDDLE"}
     reqs = [{"deleteConditionalFormatRule": {"sheetId": sid, "index": 0}}] * len(m.get("conditionalFormats", []))
     reqs += [{"unmergeCells": {"range": {"sheetId": sid}}},
              {"updateCells": {"range": {"sheetId": sid}, "fields": "userEnteredValue,userEnteredFormat,dataValidation"}},
@@ -219,15 +222,23 @@ def view():
         reqs.append({"updateDimensionProperties": {"properties": {"pixelSize": width, "hiddenByUser": i > 8},
             "fields": "pixelSize,hiddenByUser",
             "range": {"sheetId": sid, "dimension": "COLUMNS", "startIndex": i, "endIndex": i + 1}}})
-    for row, height in enumerate((36, 8, 30)):
+    for row, height in enumerate((36, 30, 30)):
         reqs.append({"updateDimensionProperties": {"properties": {"pixelSize": height}, "fields": "pixelSize",
             "range": {"sheetId": sid, "dimension": "ROWS", "startIndex": row, "endIndex": row + 1}}})
     reqs.append({"updateBorders": {"range": area(0, 3, 0, 9),  # eski ramkani olib tashlaydi
                  **{k: {"style": "NONE"} for k in ("top", "bottom", "left", "right")}}})
-    total = (f'="Buyurtmalar: "&COUNTIF($B$4:$B; "?*")&" ta      Jami: "&'
-             f'TEXT(SUMIF($F$4:$F; "<>{CANCEL}"; $E$4:$E); "#,##0")&" so\'m (bekor qilinganlarsiz)"')
-    reqs += [at(0, 3, total, bold | {"backgroundColor": top_bg, "horizontalAlignment": "RIGHT"}),
-             {"mergeCells": {"range": area(0, 1, 3, 9), "mergeType": "MERGE_ALL"}}]
+    sold = f'{col("holat")}="{DONE}"; ($A$1="{ALL}")+({names}=$A$1)'  # Hisobot bilan bir xil: faqat "Berildi"
+    total = (f'="Sotildi: "&IFERROR(ROWS(FILTER({col("jami")}; {sold})); 0)&" ta zakaz      Jami pul: "&'
+             f'TEXT(IFERROR(SUM(FILTER({col("jami")}; {sold})); 0); "#,##0")&" so\'m"')
+    reqs += [at(0, 3, total, bold),
+             {"repeatCell": {"range": area(0, 1, 3, 9), "fields": "userEnteredFormat.backgroundColor",
+              "cell": {"userEnteredFormat": {"backgroundColor": top_bg}}}},
+             {"mergeCells": {"range": area(0, 1, 3, 9), "mergeType": "MERGE_ALL"}},
+             at(1, 0, ANY, bold),
+             {"mergeCells": {"range": area(1, 2, 0, 3), "mergeType": "MERGE_ALL"}},
+             {"setDataValidation": {"range": area(1, 2, 0, 3), "rule": {"strict": True, "showCustomUi": True,
+              "condition": {"type": "ONE_OF_LIST",
+                            "values": [{"userEnteredValue": v} for v in (ANY, NEW, OK, ROAD, DONE, CANCEL)]}}}}]
     line = {"style": "SOLID", "color": {"red": 0.72, "green": 0.76, "blue": 0.82}}
     reqs.append({"updateBorders": {"range": {"sheetId": sid, "startRowIndex": 3, "startColumnIndex": 0,
                  "endColumnIndex": 9}, "bottom": line, "innerHorizontal": line}})
