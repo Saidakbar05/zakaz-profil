@@ -1,3 +1,5 @@
+import urllib.request
+import re
 import asyncio, hashlib, io, logging
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -115,13 +117,31 @@ def call(p: str = Query(pattern=r"^\d{9,15}$")):
             f'<a href="tel:+{p}" style="display:block;padding:24px;background:#16a34a;color:#fff;border-radius:16px;'
             f'text-decoration:none">📞 +{p}</a><script>location.href="tel:+{p}"</script>')
 
+DIRECT = {}  # imgbb sahifa havolasi -> rasmning o'z havolasi
+
+def direct_link(url):
+    """imgbb'ning "https://ibb.co/abc" sahifasidan rasm havolasini oladi. Boshqa havola o'zgarmaydi."""
+    if not re.fullmatch(r"https?://ibb\.co/[\w-]+/?", url): return url
+    if url not in DIRECT:
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(req, timeout=10) as r:
+                page = r.read(500_000).decode("utf-8", "ignore")
+        except OSError:
+            return url
+        found = re.search(r'https://i\.ibb\.co/[^"\'<>\s]+', page.partition('property="og:image"')[2])
+        if not found: return url
+        DIRECT[url] = found[0]
+    return DIRECT[url]
+
 @app.get("/img/{product_id}")
 async def image(product_id: str, n: int = 0):
     items = await asyncio.to_thread(sheets.products)
     p = next((p for p in items if str(p["id"]) == product_id), {})
     urls = sheets.photo_urls(p)  # jadvaldagi havola birinchi o'rinda
     if urls:
-        return RedirectResponse(urls[n]) if 0 <= n < len(urls) else Response(status_code=404)
+        if not 0 <= n < len(urls): return Response(status_code=404)
+        return RedirectResponse(await asyncio.to_thread(direct_link, urls[n]))
     local = [] if sheets.from_bot(p) else local_photos(product_id)
     if local:
         return FileResponse(local[n]) if 0 <= n < len(local) else Response(status_code=404)
