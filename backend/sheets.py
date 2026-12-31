@@ -182,7 +182,8 @@ def view():
         return f"Baza!${c}$2:${c}"
     cols = "; ".join(str(head.index(c) + 1) for c in
                      ("sana", "raqam", "klient", "tovarlar", "jami", "holat", "tolov", "yetkazish", "manzil"))
-    rows_ = (f'=IFERROR(LET(t; CHOOSECOLS(SORT(FILTER({data}; {names}<>""; ($A$1="{ALL}")+({names}=$A$1); ($A$2="{ANY}")+({col("holat")}=$A$2)); '
+    rows_ = (f'=IFERROR(LET(t; CHOOSECOLS(SORT(FILTER({data}; {names}<>""; ($A$1="{ALL}")+({names}=$A$1); ($A$2="{ANY}")+({col("holat")}=$A$2)'
+             f'+({col("yetkazish")}=$A$2)+($A$2="O\'zi oladi")*({col("yetkazish")}="Olib ketadi")); '
              f'{head.index("sana") + 1}; FALSE); {cols}); '
              'HSTACK(ARRAYFORMULA(REGEXREPLACE(TO_TEXT(CHOOSECOLS(t; 1)); " .*$"; "")); '
              'CHOOSECOLS(t; 2; 3; 4; 5; 6; 7; 8; 9))))')
@@ -222,7 +223,7 @@ def view():
         reqs.append({"updateDimensionProperties": {"properties": {"pixelSize": width, "hiddenByUser": i > 8},
             "fields": "pixelSize,hiddenByUser",
             "range": {"sheetId": sid, "dimension": "COLUMNS", "startIndex": i, "endIndex": i + 1}}})
-    for row, height in enumerate((36, 30, 30)):
+    for row, height in enumerate((44, 44, 30)):
         reqs.append({"updateDimensionProperties": {"properties": {"pixelSize": height}, "fields": "pixelSize",
             "range": {"sheetId": sid, "dimension": "ROWS", "startIndex": row, "endIndex": row + 1}}})
     reqs.append({"updateBorders": {"range": area(0, 3, 0, 9),  # eski ramkani olib tashlaydi
@@ -238,7 +239,11 @@ def view():
              {"mergeCells": {"range": area(1, 2, 0, 3), "mergeType": "MERGE_ALL"}},
              {"setDataValidation": {"range": area(1, 2, 0, 3), "rule": {"strict": True, "showCustomUi": True,
               "condition": {"type": "ONE_OF_LIST",
-                            "values": [{"userEnteredValue": v} for v in (ANY, NEW, OK, ROAD, DONE, CANCEL)]}}}}]
+                            "values": [{"userEnteredValue": v} for v in
+                            (ANY, NEW, OK, ROAD, DONE, CANCEL, "O'zi oladi", "Yetkaziladi")]}}}}]
+    for row in (0, 1):  # tanlov tugmalari yirikroq
+        reqs.append({"repeatCell": {"range": area(row, row + 1, 0, 3), "fields": "userEnteredFormat.textFormat.fontSize",
+                     "cell": {"userEnteredFormat": {"textFormat": {"fontSize": 18}}}}})
     line = {"style": "SOLID", "color": {"red": 0.72, "green": 0.76, "blue": 0.82}}
     reqs.append({"updateBorders": {"range": {"sheetId": sid, "startRowIndex": 3, "startColumnIndex": 0,
                  "endColumnIndex": 9}, "bottom": line, "innerHorizontal": line}})
