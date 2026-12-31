@@ -183,10 +183,12 @@ def view():
     cols = "; ".join(str(head.index(c) + 1) for c in
                      ("sana", "raqam", "klient", "tovarlar", "jami", "holat", "tolov", "yetkazish", "manzil"))
     rows_ = (f'=IFERROR(LET(t; CHOOSECOLS(SORT(FILTER({data}; {names}<>""; ($A$1="{ALL}")+({names}=$A$1); ($A$2="{ANY}")+({col("holat")}=$A$2)'
-             f'+({col("yetkazish")}=$A$2)+($A$2="O\'zi oladi")*({col("yetkazish")}="Olib ketadi")); '
+             f'+({col("yetkazish")}=$A$2)+($A$2="O\'zi oladi")*({col("yetkazish")}="Olib ketadi")'
+             f'+($A$2="Dostavka")*({col("yetkazish")}="Yetkaziladi")); '
              f'{head.index("sana") + 1}; FALSE); {cols}); '
              'HSTACK(ARRAYFORMULA(REGEXREPLACE(TO_TEXT(CHOOSECOLS(t; 1)); " .*$"; "")); '
-             'CHOOSECOLS(t; 2; 3; 4; 5; 6; 7; 8; 9))))')
+             'CHOOSECOLS(t; 2; 3; 4; 5; 6; 7); '  # ekranda "Dostavka", Baza o'zgarmaydi
+             'ARRAYFORMULA(SUBSTITUTE(CHOOSECOLS(t; 8); "Yetkaziladi"; "Dostavka")); CHOOSECOLS(t; 9))))')
     def at(row, col, value, fmt=None):
         key = "formulaValue" if value.startswith("=") else "stringValue"
         cell = {"userEnteredValue": {key: value}, "userEnteredFormat": fmt or {}}
@@ -240,10 +242,10 @@ def view():
              {"setDataValidation": {"range": area(1, 2, 0, 3), "rule": {"strict": True, "showCustomUi": True,
               "condition": {"type": "ONE_OF_LIST",
                             "values": [{"userEnteredValue": v} for v in
-                            (ANY, NEW, OK, ROAD, DONE, CANCEL, "O'zi oladi", "Yetkaziladi")]}}}}]
+                            (ANY, NEW, OK, ROAD, DONE, CANCEL, "O'zi oladi", "Dostavka")]}}}}]
     for row in (0, 1):  # tanlov tugmalari yirikroq
         reqs.append({"repeatCell": {"range": area(row, row + 1, 0, 3), "fields": "userEnteredFormat.textFormat.fontSize",
-                     "cell": {"userEnteredFormat": {"textFormat": {"fontSize": 18}}}}})
+                     "cell": {"userEnteredFormat": {"textFormat": {"fontSize": 15}}}}})
     line = {"style": "SOLID", "color": {"red": 0.72, "green": 0.76, "blue": 0.82}}
     reqs.append({"updateBorders": {"range": {"sheetId": sid, "startRowIndex": 3, "startColumnIndex": 0,
                  "endColumnIndex": 9}, "bottom": line, "innerHorizontal": line}})
