@@ -215,15 +215,30 @@ def view():
               "condition": {"type": "ONE_OF_RANGE", "values": [{"userEnteredValue": "=$K$1:$K"}]}}}},
              {"updateSheetProperties": {"properties": {"sheetId": sid, "index": 1,
               "gridProperties": {"frozenRowCount": 3}}, "fields": "index,gridProperties.frozenRowCount"}}]
-    for i, width in enumerate((140, 150, 230, 340, 100, 120, 120, 110, 240, 20, 250)):
+    for i, width in enumerate((110, 130, 230, 390, 110, 130, 110, 110, 240, 20, 250)):
         reqs.append({"updateDimensionProperties": {"properties": {"pixelSize": width, "hiddenByUser": i > 8},
             "fields": "pixelSize,hiddenByUser",
             "range": {"sheetId": sid, "dimension": "COLUMNS", "startIndex": i, "endIndex": i + 1}}})
-    for row, height in enumerate((25, 21, 21)):
+    for row, height in enumerate((36, 8, 30)):
         reqs.append({"updateDimensionProperties": {"properties": {"pixelSize": height}, "fields": "pixelSize",
             "range": {"sheetId": sid, "dimension": "ROWS", "startIndex": row, "endIndex": row + 1}}})
     reqs.append({"updateBorders": {"range": area(0, 3, 0, 9),  # eski ramkani olib tashlaydi
                  **{k: {"style": "NONE"} for k in ("top", "bottom", "left", "right")}}})
+    total = (f'="Buyurtmalar: "&COUNTIF($B$4:$B; "?*")&" ta      Jami: "&'
+             f'TEXT(SUMIF($F$4:$F; "<>{CANCEL}"; $E$4:$E); "#,##0")&" so\'m (bekor qilinganlarsiz)"')
+    reqs += [at(0, 3, total, bold | {"backgroundColor": top_bg, "horizontalAlignment": "RIGHT"}),
+             {"mergeCells": {"range": area(0, 1, 3, 9), "mergeType": "MERGE_ALL"}}]
+    line = {"style": "SOLID", "color": {"red": 0.72, "green": 0.76, "blue": 0.82}}
+    reqs.append({"updateBorders": {"range": {"sheetId": sid, "startRowIndex": 3, "startColumnIndex": 0,
+                 "endColumnIndex": 9}, "bottom": line, "innerHorizontal": line}})
+    for c1, c2 in ((0, 2), (5, 8)):  # sana, raqam, holat, to'lov, yetkazish o'rtada
+        reqs.append({"repeatCell": {"range": {"sheetId": sid, "startRowIndex": 2, "startColumnIndex": c1,
+            "endColumnIndex": c2}, "fields": "userEnteredFormat.horizontalAlignment",
+            "cell": {"userEnteredFormat": {"horizontalAlignment": "CENTER"}}}})
+    reqs.append({"addConditionalFormatRule": {"index": 0, "rule": {"ranges": [{"sheetId": sid,
+        "startRowIndex": 3, "startColumnIndex": 0, "endColumnIndex": 9}], "booleanRule": {  # navbatma-navbat fon
+        "condition": {"type": "CUSTOM_FORMULA", "values": [{"userEnteredValue": '=AND($B4<>""; ISEVEN(ROW()))'}]},
+        "format": {"backgroundColor": top_bg}}}}})
     reqs.append({"addConditionalFormatRule": {"index": 0, "rule": {"ranges": [{"sheetId": sid,
         "startRowIndex": 3, "startColumnIndex": 6, "endColumnIndex": 7}], "booleanRule": {
         "condition": {"type": "TEXT_EQ", "values": [{"userEnteredValue": "To'landi"}]},
