@@ -16,6 +16,7 @@ dp, router = Dispatcher(), Router()
 dp.include_router(router)
 admin = F.from_user.id.in_(config.ADMIN_IDS)
 phones, albums = {}, {}
+starts = {}  # chat -> oxirgi /start va unga javob (xotirada)
 PAID = "To'landi"
 HINT = "Savolingiz bo'lsa, shu chatga yozing."
 OPEN = (sheets.NEW, sheets.OK, sheets.ROAD)
@@ -321,7 +322,8 @@ async def notify_pending():
 
 @router.message(CommandStart(), F.chat.type == "private")
 async def start(m: Message):
-      await m.answer("<b>METROX PROFILE</b>\n"
+      old = starts.pop(m.chat.id, ())
+      sent = await m.answer("<b>METROX PROFILE</b>\n"
                    "Profil va mahkamlash vositalari, tayanch oyoqchalar, yashirin petlyalar\n\n"
                    "Assalomu alaykum! Xush kelibsiz\n"
                    "Buyurtma berish uchun:\n"
@@ -330,6 +332,9 @@ async def start(m: Message):
                    "3. Buyurtma holati shu chatda ko'rinadi\n\n"
                    "<i>Savolingiz bo'lsa, shu chatga yozishingiz mumkin.</i>", parse_mode="HTML",
                    reply_markup=Kb(inline_keyboard=[web("🛍 Katalog"), web("📋 Buyurtmalarim", "?view=orders")]))
+      starts[m.chat.id] = (m.message_id, sent.message_id)
+      for msg_id in old:  # oldingi /start va javobi o'chadi
+          await drop(m.chat.id, msg_id)
 
 @router.message(F.contact, F.chat.type == "private")
 async def contact(m: Message):
@@ -501,6 +506,7 @@ async def clear_photos(m: Message, command: CommandObject):
     pid = (command.args or "").strip()
     if not pid.isdigit(): return await m.answer("Format: /ochir 14")
     ok = await asyncio.to_thread(sheets.set_product, pid, "photo_file_id", "")
+    if ok: await asyncio.to_thread(sheets.set_product, pid, "photo_url", "")
     await m.answer("🗑 Rasmlar o'chirildi" if ok else "Bunday id topilmadi")
 
 STOCK_ASK = "➕ Stock"

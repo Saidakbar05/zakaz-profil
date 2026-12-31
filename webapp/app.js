@@ -28,7 +28,7 @@ const fit = (p, q) => Math.min(999999, Math.max(0, Math.round((Number(q) || 0) /
 const CATS = {1: "Mahkamlash vositalari", 2: "Tayanch oyoqchalar", 3: "Yashirin petlyalar"};
 const group = p => CATS[parseInt(p.category)] || String(p.category).split(":")[0];
 const save = () => { orderId = null; try { localStorage.setItem("cart", JSON.stringify(cart)); } catch {} };
-const img = (p, n) => `style="background-image:url('/img/${encodeURIComponent(p.id)}?n=${n}')"`;
+const img = (p, n) => `style="background-image:url('/img/${encodeURIComponent(p.id)}?n=${n}&v=${p.v}')"`;
 const pic = p => `<div class="pic" data-a="info" data-id="${esc(p.id)}" ${img(p, 0)}></div>`;
 const gallery = p => p.photos > 1
   ? `<div class="gallery">${Array.from({length: p.photos}, (_, n) => `<div class="pic" ${img(p, n)}></div>`).join("")}</div>

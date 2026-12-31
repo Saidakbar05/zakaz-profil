@@ -48,7 +48,7 @@ def sheet(title):
 
 WIDTHS = {
  "Products": {"id": 50, "category": 220, "name_short": 260, "description": 360, "price": 100, "unit": 60,
-              "step_qty": 70, "pack_info": 150, "status": 90, "stock": 90},
+              "step_qty": 70, "pack_info": 150, "status": 90, "stock": 90, "photo_url": 320},
  "Baza": {"klient": 250, "sana": 140, "raqam": 150, "tovarlar": 340, "jami": 110, "holat": 120,
                     "yetkazish": 120, "manzil": 260, "tolov": 130},
 }
@@ -610,16 +610,33 @@ def update(oid, values):
 def photo_ids(p):
     return [x for x in str(p.get("photo_file_id", "")).split(",") if x]
 
+def photo_urls(p):
+    """"photo_url" katagidagi havolalar (vergul yoki yangi qator bilan), 10 tagacha."""
+    found = []
+    for url in re.split(r"[\s,]+", str(p.get("photo_url", ""))):
+        if not url.startswith(("https://", "http://")): continue
+        drive = re.search(r"drive\.google\.com/(?:file/d/|open\?id=|uc\?(?:[^#]*&)?id=)([\w-]+)", url)
+        found.append(f"https://drive.google.com/thumbnail?id={drive[1]}&sz=w1600" if drive else url)
+    return found[:10]
+
+def from_bot(p):
+    """Oxirgi rasm bot orqali qo'yilganmi (photo_url katagida "bot")."""
+    return str(p.get("photo_url", "")).strip() == "bot" and bool(photo_ids(p))
+
 def add_photo(product_id, file_id):
     """Rasm qo'shadi. Qaytaradi: rasmlar soni; 0 - limit to'lgan; None - id topilmadi."""
     def f():
         for i, p in enumerate(rows("Products")):
             if str(p["id"]) == product_id:
-                ids = photo_ids(p)
+                new = str(p.get("photo_url", "")).strip() != "bot"  # birinchi rasm eskilarining o'rniga tushadi
+                ids = [] if new else photo_ids(p)
                 if file_id not in ids:
                     if len(ids) >= 10: return 0
                     ids.append(file_id)
-                    sheet("Products").update_cell(i + 2, header("Products").index("photo_file_id") + 1, ",".join(ids))
+                    ws, head = sheet("Products"), header("Products")
+                    book().batch_update({"requests": [
+                        _update(ws, i + 1, head.index("photo_file_id"), ",".join(ids)),
+                        _update(ws, i + 1, head.index("photo_url"), "bot")]})
                 return len(ids)
     count = retry(f)
     products(fresh=True)

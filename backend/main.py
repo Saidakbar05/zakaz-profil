@@ -2,7 +2,7 @@ import asyncio, hashlib, io, logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 from fastapi import Depends, FastAPI, Query
-from fastapi.responses import FileResponse, HTMLResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from bot import bot as tg
@@ -64,7 +64,9 @@ class NewOrder(BaseModel):
 @app.get("/api/products")
 def get_products(user=Depends(current_user)):
     return [{k: v for k, v in p.items() if k not in ("photo_file_id", "photo_url", "stock", "qoldiq", "stock_ishlatildi", "sotildi")}
-            | {"photos": (len(local_photos(p["id"])) or len(sheets.photo_ids(p))), "price": sheets.num(p["price"]),
+            | {"photos": (len(sheets.photo_urls(p)) or (sheets.from_bot(p) and len(sheets.photo_ids(p)))
+                          or len(local_photos(p["id"])) or len(sheets.photo_ids(p))),
+               "v": hashlib.sha256(f"{p.get('photo_url', '')}|{p.get('photo_file_id', '')}".encode()).hexdigest()[:8], "price": sheets.num(p["price"]),
                "preorder": sheets.is_pre(p)}
             for p in sheets.products() if p["status"] != "hidden" and p["id"] != ""]
 
@@ -115,11 +117,14 @@ def call(p: str = Query(pattern=r"^\d{9,15}$")):
 
 @app.get("/img/{product_id}")
 async def image(product_id: str, n: int = 0):
-    local = local_photos(product_id)
-    if local:
-        return FileResponse(local[n]) if 0 <= n < len(local) else Response(status_code=404)
     items = await asyncio.to_thread(sheets.products)
     p = next((p for p in items if str(p["id"]) == product_id), {})
+    urls = sheets.photo_urls(p)  # jadvaldagi havola birinchi o'rinda
+    if urls:
+        return RedirectResponse(urls[n]) if 0 <= n < len(urls) else Response(status_code=404)
+    local = [] if sheets.from_bot(p) else local_photos(product_id)
+    if local:
+        return FileResponse(local[n]) if 0 <= n < len(local) else Response(status_code=404)
     ids = sheets.photo_ids(p)
     if 0 <= n < len(ids):
         fid = ids[n]
