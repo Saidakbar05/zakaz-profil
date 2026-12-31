@@ -323,6 +323,9 @@ async def notify_pending():
 @router.message(CommandStart(), F.chat.type == "private")
 async def start(m: Message):
       old = starts.pop(m.chat.id, ())
+      rows = [web("🛍 Katalog"), web("📋 Buyurtmalarim", "?view=orders")]
+      if m.from_user.id in config.ADMIN_IDS:  # jadval tugmasi faqat adminda
+          rows.append([Btn(text="📊 Jadvalni ochish", url=f"https://docs.google.com/spreadsheets/d/{config.SHEET_ID}")])
       sent = await m.answer("<b>METROX PROFILE</b>\n"
                    "Profil va mahkamlash vositalari, tayanch oyoqchalar, yashirin petlyalar\n\n"
                    "Assalomu alaykum! Xush kelibsiz\n"
@@ -331,7 +334,7 @@ async def start(m: Message):
                    "2. Manzil va telefon raqamingizni kiriting\n"
                    "3. Buyurtma holati shu chatda ko'rinadi\n\n"
                    "<i>Savolingiz bo'lsa, shu chatga yozishingiz mumkin.</i>", parse_mode="HTML",
-                   reply_markup=Kb(inline_keyboard=[web("🛍 Katalog"), web("📋 Buyurtmalarim", "?view=orders")]))
+                   reply_markup=Kb(inline_keyboard=rows))
       starts[m.chat.id] = (m.message_id, sent.message_id)
       for msg_id in old:  # oldingi /start va javobi o'chadi
           await drop(m.chat.id, msg_id)
