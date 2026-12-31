@@ -189,8 +189,10 @@ def view():
                                 "start": {"sheetId": sid, "rowIndex": row, "columnIndex": col}}}
     def area(r1, r2, c1, c2):
         return {"sheetId": sid, "startRowIndex": r1, "endRowIndex": r2, "startColumnIndex": c1, "endColumnIndex": c2}
+    top_bg = {"red": 240 / 255, "green": 244 / 255, "blue": 249 / 255}  # 1-qator foni
+    navy = {"red": 31 / 255, "green": 42 / 255, "blue": 61 / 255}  # sarlavha qatori
     bold = {"textFormat": {"bold": True, "fontSize": 12}, "verticalAlignment": "MIDDLE"}
-    blue = {"backgroundColor": BLUE, "textFormat": {"bold": True, "foregroundColor": WHITE}, "verticalAlignment": "MIDDLE"}
+    blue = {"backgroundColor": navy, "textFormat": {"bold": True, "foregroundColor": WHITE}, "verticalAlignment": "MIDDLE"}
     reqs = [{"deleteConditionalFormatRule": {"sheetId": sid, "index": 0}}] * len(m.get("conditionalFormats", []))
     reqs += [{"unmergeCells": {"range": {"sheetId": sid}}},
              {"updateCells": {"range": {"sheetId": sid}, "fields": "userEnteredValue,userEnteredFormat,dataValidation"}},
@@ -199,7 +201,11 @@ def view():
              {"repeatCell": {"range": {"sheetId": sid, "startRowIndex": 3, "startColumnIndex": 4, "endColumnIndex": 5},
               "cell": {"userEnteredFormat": {"numberFormat": {"type": "NUMBER", "pattern": "#,##0"}}},
               "fields": "userEnteredFormat.numberFormat"}},
-             at(0, 0, ALL, bold | {"backgroundColor": LIGHT})]
+             {"repeatCell": {"range": {"sheetId": sid, "startRowIndex": 0, "endRowIndex": 1}, "fields": "userEnteredFormat",
+              "cell": {"userEnteredFormat": {"backgroundColor": top_bg}}}},
+             {"repeatCell": {"range": {"sheetId": sid, "startRowIndex": 1, "endRowIndex": 2}, "fields": "userEnteredFormat",
+              "cell": {"userEnteredFormat": {"backgroundColor": WHITE}}}},
+             at(0, 0, ALL, bold | {"backgroundColor": top_bg})]
     reqs += [at(2, i, t, blue) for i, t in enumerate(
         ("Sana", "Raqam", "Mijoz", "Tovarlar", "Summa", "Holat", "To'lov", "Yetkazish", "Manzil"))]
     reqs += [at(3, 0, rows_, {"verticalAlignment": "MIDDLE"}), at(0, 10, ALL),
@@ -213,9 +219,11 @@ def view():
         reqs.append({"updateDimensionProperties": {"properties": {"pixelSize": width, "hiddenByUser": i > 8},
             "fields": "pixelSize,hiddenByUser",
             "range": {"sheetId": sid, "dimension": "COLUMNS", "startIndex": i, "endIndex": i + 1}}})
-    frame = {"style": "SOLID_THICK", "color": {"red": 0.9, "green": 0.45, "blue": 0}}
-    reqs.append({"updateBorders": {"range": area(0, 3, 0, 9),  # qotirilgan qism ramkada
-                 **{k: frame for k in ("top", "bottom", "left", "right")}}})
+    for row, height in enumerate((25, 21, 21)):
+        reqs.append({"updateDimensionProperties": {"properties": {"pixelSize": height}, "fields": "pixelSize",
+            "range": {"sheetId": sid, "dimension": "ROWS", "startIndex": row, "endIndex": row + 1}}})
+    reqs.append({"updateBorders": {"range": area(0, 3, 0, 9),  # eski ramkani olib tashlaydi
+                 **{k: {"style": "NONE"} for k in ("top", "bottom", "left", "right")}}})
     reqs.append({"addConditionalFormatRule": {"index": 0, "rule": {"ranges": [{"sheetId": sid,
         "startRowIndex": 3, "startColumnIndex": 6, "endColumnIndex": 7}], "booleanRule": {
         "condition": {"type": "TEXT_EQ", "values": [{"userEnteredValue": "To'landi"}]},
