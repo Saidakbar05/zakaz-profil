@@ -31,12 +31,12 @@ def web(text, query=""):
 def money(v):
     return f"{sheets.num(v):,.0f}".replace(",", " ")
 
-def items_text(o, stock=None, link=""):
+def items_text(o, stock=None, link="", held=False):
     items, blocks, size = json.loads(o["items_json"]), [], 0
     for n, i in enumerate(items, 1):
         block = (f"<b>{n}. {escape(str(i['name']))}</b>\n\u2003\u2003{i['qty']:g} {escape(str(i['unit']))} × "
                  f"{money(i['price'])} = {money(i['sum'])}"
-                 + stock_note(i, stock, link)
+                 + stock_note(i, stock, link, held)
                  + ("\n\u2003\u2003Oldindan buyurtma" if i.get("preorder") else ""))
         size += len(block)
         if size > 2500:
@@ -45,11 +45,13 @@ def items_text(o, stock=None, link=""):
         blocks.append(block)
     return f"<blockquote>{(chr(10) * 2).join(blocks)}</blockquote>"
 
-def stock_note(item, stock, link):
+def stock_note(item, stock, link, held):
     """Faqat admin kartasida: shu qatorning yonida ombordagi qoldiq (havola bo'lgani uchun ko'k)."""
     free = (stock or {}).get(str(item.get("id")))
     if free is None: return ""
-    text = f"Omborda: {free:g} {escape(str(item['unit']))}"
+    # band qilingan zakazda hisob ko'rinadi: 49 − 1 = 48
+    math = f"{free + item['qty']:g} − {item['qty']:g} = " if held else ""
+    text = f"Omborda: {math}{free:g} {escape(str(item['unit']))}"
     return " · " + (f'<a href="{escape(link)}">{text}</a>' if link else text)
 
 def pick_url(oid):
@@ -124,10 +126,11 @@ def order_text(o, note=""):
     e = lambda k: escape(str(o.get(k, "")))
     user = f", @{e('username')}" if o.get("username") else ""
     tail = taxi_lines(o)
+    stock = None if o["holat"] in (sheets.DONE, sheets.CANCEL) else o.get("ombor")
     where = ("🚕 Taksida yuborish" + (f": <b>{money(o['taksi'])} so'm</b>{taxi_state(o)}" if o.get("taksi") else "")
              + "\n" + address_lines(o)) if is_taxi(o) else "📞 O'zi olib ketadi"
     return ((f"{note}\n\n" if note else "") + f"<b>{title(o)}</b> · <code>{e('raqam')}</code>\n\n"
-            f"<b>{e('mijoz')}</b>{user}\n📞 {e('telefon')}\n{items_text(o, o.get('ombor'), pick_url(o['raqam']))}\n<b>JAMI: {money(o['jami'])} so'm</b>\n\n"
+            f"<b>{e('mijoz')}</b>{user}\n📞 {e('telefon')}\n{items_text(o, stock, pick_url(o['raqam']), o['holat'] in (sheets.OK, sheets.ROAD))}\n<b>JAMI: {money(o['jami'])} so'm</b>\n\n"
             f"{where}{tail}")
 
 def client_text(o, note=""):
