@@ -47,8 +47,8 @@ def sheet(title):
     return _tabs[title]
 
 WIDTHS = {
- "Products": {"id": 50, "category": 220, "name_short": 260, "description": 360, "price": 100, "unit": 60,
-              "step_qty": 70, "pack_info": 150, "status": 90, "stock": 90, "photo_url": 320, "rasm": 100},
+ "Products": {"id": 40, "category": 220, "name_short": 210, "description": 360, "price": 100, "unit": 60,
+              "step_qty": 70, "pack_info": 150, "status": 90, "stock": 90, "photo_url": 320, "rasm": 90},
  "Baza": {"klient": 250, "sana": 140, "raqam": 150, "tovarlar": 340, "jami": 110, "holat": 120,
                     "yetkazish": 120, "manzil": 260, "tolov": 130},
 }
@@ -56,6 +56,14 @@ BLUE, WHITE = {"red": 0.11, "green": 0.21, "blue": 0.37}, {"red": 1, "green": 1,
 LIGHT = {"red": 0.89, "green": 0.93, "blue": 0.98}
 COLORS = {"Yangi": (1, 0.93, 0.7), "Tasdiqlandi": (0.8, 0.89, 1), "Berildi": (0.83, 0.94, 0.82), "Yo'lda": (0.91, 0.84, 0.97),
           "Bekor qilindi": (0.97, 0.82, 0.82)}
+
+def split_name(value):
+    """"O'zbekcha / Original" -> (mijozga ko'rinadigan nom, original nom). "M10/M8" bo'linmaydi."""
+    parts = re.split(r"\s+/\s*|\s*/\s+", str(value), maxsplit=1)
+    return parts[0].strip(), parts[1].strip() if len(parts) > 1 else ""
+
+def public(p):
+    return split_name(p["name_short"])[0]
 
 def is_pre(p):
     return str(p.get("status", "")).strip().lower() == "preorder"
@@ -165,6 +173,9 @@ def tidy():
         if title == "Baza":  # mijoz ustuni doim ko'rinib turadi
             reqs.append({"updateSheetProperties": {"properties": {"sheetId": ws.id,
                 "gridProperties": {"frozenColumnCount": 1}}, "fields": "gridProperties.frozenColumnCount"}})
+        if title == "Products":  # id, nom va rasm surganda joyida turadi
+            reqs.append({"updateSheetProperties": {"properties": {"sheetId": ws.id,
+                "gridProperties": {"frozenColumnCount": 3}}, "fields": "gridProperties.frozenColumnCount"}})
         if title == "Products":  # id va sarlavhani tahrirlashda ogohlantirish
             reqs += [{"deleteProtectedRange": {"protectedRangeId": p["protectedRangeId"]}}
                      for p in m.get("protectedRanges", [])]
@@ -298,7 +309,7 @@ def build_report(prods, orders, requests=()):
     """Hisobotni "Berildi" buyurtmalardan hisoblaydi (Google'ga murojaatsiz)."""
     sales = [{"raqam": o["raqam"], "tovar": i["name"], "birlik": i["unit"], "miqdor": i["qty"], "summa": i["sum"]}
              for o in orders if o["holat"] == DONE for i in json.loads(o["items_json"] or "[]")]
-    stats = {p["name_short"]: {"unit": p["unit"], "qty": 0, "sum": 0, "p": p, "ask": 0, "who": set()}
+    stats = {public(p): {"unit": p["unit"], "qty": 0, "sum": 0, "p": p, "ask": 0, "who": set()}
              for p in prods if p["name_short"]}
     def item(name, unit):
         return stats.setdefault(name, {"unit": unit, "qty": 0, "sum": 0, "p": None, "ask": 0, "who": set()})
@@ -526,7 +537,7 @@ def report(force=False):
         hisobot(ws, meta, *table)
         pws, head, reqs = sheet("Products"), header("Products"), []
         for i, p in enumerate(prods, 1):
-            qty = sold.get(p["name_short"], 0)
+            qty = sold.get(public(p), 0)
             if num(p["sotildi"]) != qty: reqs.append(_update(pws, i, head.index("sotildi"), qty))
             now_left = left(p | {"sotildi": qty, "band": reserved(orders).get(str(p["id"]), 0)})
             if str(p["qoldiq"]) == "" or num(p["qoldiq"]) != now_left:
@@ -565,9 +576,9 @@ def pictures():
     ws = sheet("Products")
     head = ws.row_values(1)
     sid, reqs = ws.id, []
-    at = head.index("name_short") + 1
-    if head.index("rasm") != at:  # ustun nom yoniga ko'chadi
-        k = head.index("rasm")
+    for column, after in (("name_short", "id"), ("rasm", "name_short"), ("category", "rasm")):  # ustunlar tartibi
+        k, at = head.index(column), head.index(after) + 1
+        if k == at: continue
         book().batch_update({"requests": [{"moveDimension": {"source": {"sheetId": sid, "dimension": "COLUMNS",
                              "startIndex": k, "endIndex": k + 1}, "destinationIndex": at}}]})
         head = ws.row_values(1)

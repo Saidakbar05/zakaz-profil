@@ -69,7 +69,7 @@ def get_products(user=Depends(current_user)):
             | {"photos": (len(sheets.photo_urls(p)) or (sheets.from_bot(p) and len(sheets.photo_ids(p)))
                           or len(local_photos(p["id"])) or len(sheets.photo_ids(p))),
                "v": hashlib.sha256(f"{p.get('photo_url', '')}|{p.get('photo_file_id', '')}".encode()).hexdigest()[:8], "price": sheets.num(p["price"]),
-               "preorder": sheets.is_pre(p)}
+               "preorder": sheets.is_pre(p), "name_short": sheets.public(p)}
             for p in sheets.products() if p["status"] != "hidden" and p["id"] != ""]
 
 def mine(user):
@@ -123,7 +123,8 @@ def pick_list(k: str = Query(max_length=80, pattern=r"^[\w-]+$")):
         p = prods.get(str(i["id"]), {})
         v = hashlib.sha256(f"{p.get('photo_url', '')}|{p.get('photo_file_id', '')}".encode()).hexdigest()[:8]
         items.append({"id": str(i["id"]), "name": i["name"], "qty": i["qty"], "unit": i["unit"],
-                      "stock": free.get(str(i["id"])), "v": v})
+                      "stock": free.get(str(i["id"])), "v": v,
+                      "original": sheets.split_name(p.get("name_short", ""))[1]})
     return {"raqam": oid, "holat": o["holat"], "mijoz": o.get("mijoz", ""), "items": items}
 
 @app.get("/call", response_class=HTMLResponse)

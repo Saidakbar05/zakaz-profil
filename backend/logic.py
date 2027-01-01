@@ -33,12 +33,12 @@ def create_order(oid, user, cart, phone, mode="pickup", address="", point=None, 
         for pid, qty in cart.items():
             p = prods.get(pid)
             if not p or p["status"] == "hidden": raise HTTPException(400, "Mahsulot mavjud emas")
-            if sheets.is_pre(p): raise HTTPException(400, f"Hozircha yo'q, so'rov qoldiring: {p['name_short']}")
+            if sheets.is_pre(p): raise HTTPException(400, f"Hozircha yo'q, so'rov qoldiring: {sheets.public(p)}")
             step = sheets.num(p["step_qty"]) or 1
             if not (0 < qty < 1e6) or abs(qty / step - round(qty / step)) > 1e-6:
-                raise HTTPException(400, f"Miqdor xato: {p['name_short']}")
+                raise HTTPException(400, f"Miqdor xato: {sheets.public(p)}")
             price = sheets.num(p["price"])
-            items.append({"id": pid, "name": p["name_short"], "qty": qty, "unit": p["unit"],
+            items.append({"id": pid, "name": sheets.public(p), "qty": qty, "unit": p["unit"],
                           "price": price, "sum": round(price * qty)})
         if not items: raise HTTPException(400, "Savat bo'sh")
         lines = "\n".join(f"• {i['name']}: {i['qty']:g} {i['unit']} = {format(i['sum'], ',').replace(',', ' ')}" for i in items)
@@ -64,6 +64,6 @@ def create_request(user, product_id, qty, phone):
     if not (0 < qty < 1e6) or abs(qty / step - round(qty / step)) > 1e-6:
         raise HTTPException(400, f"Miqdor {step:g} ga karrali bo'lsin")
     data = {"sana": sheets.now()[:16], "user_id": user["id"], "mijoz": user.get("first_name", ""), "telefon": phone,
-            "product_id": product_id, "tovar": p["name_short"], "miqdor": qty, "birlik": p["unit"]}
+            "product_id": product_id, "tovar": sheets.public(p), "miqdor": qty, "birlik": p["unit"]}
     sheets.add_request(data)
     return data

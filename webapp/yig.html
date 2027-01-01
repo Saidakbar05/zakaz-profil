@@ -3,7 +3,7 @@
 <title>Zakaz</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
-body{margin:0;padding:12px 12px 32px;font:16px/1.35 system-ui,sans-serif;background:#eef2f8;color:#14233f}
+body{margin:0;padding:12px 12px calc(86px + env(safe-area-inset-bottom));font:16px/1.35 system-ui,sans-serif;background:#eef2f8;color:#14233f}
 h1{font-size:20px;margin:4px 0 2px}#sub{color:#5b6b85;margin-bottom:12px}
 .item{background:#fff;border-radius:16px;overflow:hidden;margin-bottom:12px;border:3px solid transparent}
 .item img{display:block;width:100%;aspect-ratio:1;object-fit:contain;background:#fff;cursor:pointer}
@@ -11,13 +11,21 @@ h1{font-size:20px;margin:4px 0 2px}#sub{color:#5b6b85;margin-bottom:12px}
 .qty{font-size:30px;font-weight:800;margin:4px 0}.stock{color:#1d6fe0;font-weight:600}
 label{display:flex;align-items:center;gap:10px;margin-top:10px;padding:12px;border-radius:12px;background:#eef2f8;font-weight:600}
 input{width:24px;height:24px}
+.orig{color:#5b6b85;font-size:14px}
+#close{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));padding:15px;border:0;border-radius:12px;
+background:#0f6e8c;color:#fff;font:600 16px system-ui,sans-serif;box-shadow:0 4px 14px #0004}
+#close[hidden]{display:none}
 .item.done{border-color:#16a34a}.item.done label{background:#dcfce7}
 </style></head><body>
 <h1 id="title">Yuklanmoqda...</h1><div id="sub"></div><main id="list"></main>
+<button id="close" hidden>Yopish</button>
 <script>
 const tg = window.Telegram?.WebApp, q = new URLSearchParams(location.search)
 const key = q.get("k") || q.get("tgWebAppStartParam") || tg?.initDataUnsafe?.start_param || ""
 tg?.ready(); tg?.expand()
+const close = document.getElementById("close")
+close.hidden = !tg?.initData  // faqat Telegram mini app ichida yopib bo'ladi
+close.onclick = () => tg.close()
 const el = (tag, cls, text) => Object.assign(document.createElement(tag), {className: cls || "", textContent: text || ""})
 const save = (k, v) => { try { localStorage.setItem(k, v) } catch {} }
 const read = k => { try { return localStorage.getItem(k) } catch { return null } }
@@ -38,7 +46,9 @@ async function load() {
     img.onclick = () => { const next = new Image(); next.onload = () => img.src = next.src
       next.onerror = () => { photo = 0; img.src = `img/${encodeURIComponent(i.id)}?v=${i.v}` }
       next.src = `img/${encodeURIComponent(i.id)}?v=${i.v}&n=${++photo}` }
-    info.append(el("div", "name", `${n + 1}. ${i.name}`), el("div", "qty", `${i.qty} ${i.unit}`))
+    info.append(el("div", "name", `${n + 1}. ${i.name}`))
+    if (i.original) info.append(el("div", "orig", i.original))
+    info.append(el("div", "qty", `${i.qty} ${i.unit}`))
     if (i.stock !== null) info.append(el("div", "stock", `Omborda: ${i.stock} ${i.unit}`))
     const id = `yig:${d.raqam}:${i.id}`
     tick.type = "checkbox"; tick.checked = read(id) === "1"; ticks.push(tick)
