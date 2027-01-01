@@ -1,0 +1,51 @@
+<!doctype html><html lang="uz"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Zakaz</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+body{margin:0;padding:12px 12px 32px;font:16px/1.35 system-ui,sans-serif;background:#eef2f8;color:#14233f}
+h1{font-size:20px;margin:4px 0 2px}#sub{color:#5b6b85;margin-bottom:12px}
+.item{background:#fff;border-radius:16px;overflow:hidden;margin-bottom:12px;border:3px solid transparent}
+.item img{display:block;width:100%;aspect-ratio:1;object-fit:contain;background:#fff;cursor:pointer}
+.info{padding:12px 14px}.name{font-weight:600}
+.qty{font-size:30px;font-weight:800;margin:4px 0}.stock{color:#1d6fe0;font-weight:600}
+label{display:flex;align-items:center;gap:10px;margin-top:10px;padding:12px;border-radius:12px;background:#eef2f8;font-weight:600}
+input{width:24px;height:24px}
+.item.done{border-color:#16a34a}.item.done label{background:#dcfce7}
+</style></head><body>
+<h1 id="title">Yuklanmoqda...</h1><div id="sub"></div><main id="list"></main>
+<script>
+const tg = window.Telegram?.WebApp, q = new URLSearchParams(location.search)
+const key = q.get("k") || q.get("tgWebAppStartParam") || tg?.initDataUnsafe?.start_param || ""
+tg?.ready(); tg?.expand()
+const el = (tag, cls, text) => Object.assign(document.createElement(tag), {className: cls || "", textContent: text || ""})
+const save = (k, v) => { try { localStorage.setItem(k, v) } catch {} }
+const read = k => { try { return localStorage.getItem(k) } catch { return null } }
+
+async function load() {
+  const r = await fetch("api/yig?k=" + encodeURIComponent(key))
+  const d = await r.json()
+  if (!r.ok) throw new Error(typeof d.detail === "string" ? d.detail : "Havola noto'g'ri")
+  const list = document.getElementById("list"), ticks = []
+  const count = () => document.getElementById("sub").textContent =
+    `${d.mijoz} · ${d.holat} · yig'ildi: ${ticks.filter(t => t.checked).length}/${d.items.length}`
+  document.getElementById("title").textContent = "Zakaz " + d.raqam
+  d.items.forEach((i, n) => {
+    const card = el("section", "item"), info = el("div", "info"), tick = el("input"), label = el("label")
+    const img = el("img"); img.src = `img/${encodeURIComponent(i.id)}?v=${i.v}`; img.alt = i.name
+    img.onerror = () => img.remove()
+    let photo = 0  // bir nechta rasm bo'lsa, bosganda keyingisi
+    img.onclick = () => { const next = new Image(); next.onload = () => img.src = next.src
+      next.onerror = () => { photo = 0; img.src = `img/${encodeURIComponent(i.id)}?v=${i.v}` }
+      next.src = `img/${encodeURIComponent(i.id)}?v=${i.v}&n=${++photo}` }
+    info.append(el("div", "name", `${n + 1}. ${i.name}`), el("div", "qty", `${i.qty} ${i.unit}`))
+    if (i.stock !== null) info.append(el("div", "stock", `Omborda: ${i.stock} ${i.unit}`))
+    const id = `yig:${d.raqam}:${i.id}`
+    tick.type = "checkbox"; tick.checked = read(id) === "1"; ticks.push(tick)
+    const paint = () => { card.classList.toggle("done", tick.checked); count() }
+    tick.onchange = () => { save(id, tick.checked ? "1" : "0"); paint() }
+    label.append(tick, "Yig'ildi"); info.append(label); card.append(img, info); list.append(card); paint()
+  })
+}
+load().catch(e => { document.getElementById("title").textContent = "Ochilmadi"; document.getElementById("sub").textContent = e.message })
+</script></body></html>

@@ -1,15 +1,15 @@
 import urllib.request
 import re
-import asyncio, hashlib, io, logging
+import asyncio, hashlib, hmac, io, json, logging, os
 from contextlib import asynccontextmanager
 from pathlib import Path
-from fastapi import Depends, FastAPI, Query
+from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from bot import bot as tg
 from . import config, sheets
-from .logic import current_user, create_order, create_request
+from .logic import current_user, create_order, create_request, pick_sign
 
 logging.basicConfig(level=logging.INFO)
 WEB = Path(__file__).parent.parent / "webapp"
@@ -108,6 +108,23 @@ async def new_request(a: Ask, user=Depends(current_user)):
              config.ADMIN_CHAT_ID, text, parse_mode=None, message_thread_id=thread))
     except Exception: logging.exception("So'rov adminga yuborilmadi")
     return {"ok": True}
+
+@app.get("/api/yig")
+def pick_list(k: str = Query(max_length=80, pattern=r"^[\w-]+$")):
+    """Adminning "Zakaz" sahifasi. Telefon va manzil berilmaydi."""
+    oid, _, sign = k.rpartition("_")
+    if not oid or not hmac.compare_digest(sign.encode(), pick_sign(oid).encode()):
+        raise HTTPException(403, "Havola noto'g'ri")
+    o = next((o for o in sheets.orders() if str(o["raqam"]) == oid), None)
+    if not o: raise HTTPException(404, "Buyurtma topilmadi")
+    free, prods = sheets.free_stock(), {str(p["id"]): p for p in sheets.products()}
+    items = []
+    for i in json.loads(o["items_json"] or "[]"):
+        p = prods.get(str(i["id"]), {})
+        v = hashlib.sha256(f"{p.get('photo_url', '')}|{p.get('photo_file_id', '')}".encode()).hexdigest()[:8]
+        items.append({"id": str(i["id"]), "name": i["name"], "qty": i["qty"], "unit": i["unit"],
+                      "stock": free.get(str(i["id"])), "v": v})
+    return {"raqam": oid, "holat": o["holat"], "mijoz": o.get("mijoz", ""), "items": items}
 
 @app.get("/call", response_class=HTMLResponse)
 def call(p: str = Query(pattern=r"^\d{9,15}$")):

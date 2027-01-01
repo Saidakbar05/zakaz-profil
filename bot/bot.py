@@ -10,6 +10,7 @@ from aiogram.types import (BotCommand, BotCommandScopeAllPrivateChats, BotComman
                            ReplyKeyboardRemove, ErrorEvent, ForceReply, InlineKeyboardButton as Btn, InlineKeyboardMarkup as Kb, Message,
                            ReactionTypeEmoji, WebAppInfo)
 from backend import config, sheets
+from backend.logic import pick_sign
 
 bot = Bot(config.BOT_TOKEN, default=DefaultBotProperties(link_preview_is_disabled=True))
 dp, router = Dispatcher(), Router()
@@ -30,11 +31,12 @@ def web(text, query=""):
 def money(v):
     return f"{sheets.num(v):,.0f}".replace(",", " ")
 
-def items_text(o):
+def items_text(o, stock=None, link=""):
     items, blocks, size = json.loads(o["items_json"]), [], 0
     for n, i in enumerate(items, 1):
         block = (f"<b>{n}. {escape(str(i['name']))}</b>\n\u2003\u2003{i['qty']:g} {escape(str(i['unit']))} × "
                  f"{money(i['price'])} = {money(i['sum'])}"
+                 + stock_note(i, stock, link)
                  + ("\n\u2003\u2003Oldindan buyurtma" if i.get("preorder") else ""))
         size += len(block)
         if size > 2500:
@@ -42,6 +44,23 @@ def items_text(o):
             break
         blocks.append(block)
     return f"<blockquote>{(chr(10) * 2).join(blocks)}</blockquote>"
+
+def stock_note(item, stock, link):
+    """Faqat admin kartasida: shu qatorning yonida ombordagi qoldiq (havola bo'lgani uchun ko'k)."""
+    free = (stock or {}).get(str(item.get("id")))
+    if free is None: return ""
+    text = f"Omborda: {free:g} {escape(str(item['unit']))}"
+    return " · " + (f'<a href="{escape(link)}">{text}</a>' if link else text)
+
+def pick_url(oid):
+    """"Zakaz" yig'ish sahifasi. MINIAPP_LINK bo'lsa Telegram ichida, bo'lmasa oddiy sahifa."""
+    key = f"{oid}_{pick_sign(str(oid))}"
+    link = config.env("MINIAPP_LINK", "").strip()
+    return f"{link}?startapp={key}" if link else f"{config.WEBAPP_URL}/yig.html?k={key}"
+
+async def stock_info(o):
+    try: o["ombor"] = await asyncio.to_thread(sheets.free_stock)
+    except Exception: logging.exception("Qoldiq olinmadi")  # qoldiqsiz bo'lsa ham karta ketadi
 
 def fits(text):
     """Rasm ostiga 1024 belgidan ko'p yozib bo'lmaydi."""
@@ -108,7 +127,7 @@ def order_text(o, note=""):
     where = ("🚕 Taksida yuborish" + (f": <b>{money(o['taksi'])} so'm</b>{taxi_state(o)}" if o.get("taksi") else "")
              + "\n" + address_lines(o)) if is_taxi(o) else "📞 O'zi olib ketadi"
     return ((f"{note}\n\n" if note else "") + f"<b>{title(o)}</b> · <code>{e('raqam')}</code>\n\n"
-            f"<b>{e('mijoz')}</b>{user}\n📞 {e('telefon')}\n{items_text(o)}\n<b>JAMI: {money(o['jami'])} so'm</b>\n\n"
+            f"<b>{e('mijoz')}</b>{user}\n📞 {e('telefon')}\n{items_text(o, o.get('ombor'), pick_url(o['raqam']))}\n<b>JAMI: {money(o['jami'])} so'm</b>\n\n"
             f"{where}{tail}")
 
 def client_text(o, note=""):
@@ -191,6 +210,12 @@ def payment_row(oid):
             Btn(text="⚠️ To'lov tushmadi", callback_data=f"nopay:{oid}")]
 
 def buttons(o):
+    kb = action_buttons(o)
+    if kb and o["holat"] in (sheets.NEW, sheets.OK):
+        return Kb(inline_keyboard=[[Btn(text="🧾 Zakaz", url=pick_url(o["raqam"]))], *kb.inline_keyboard])
+    return kb
+
+def action_buttons(o):
     oid, state = o["raqam"], o["holat"]
     cancel = Btn(text="❌ Rad etish", callback_data=f"no:{oid}")
     give = Btn(text="📦 Berildi", callback_data=f"give:{oid}")
@@ -285,6 +310,7 @@ def topic_name(o):
 async def show_admin(o, note=""):
     """Admin kartasi mijoz mavzusida. Chek bo'lsa, chek rasmi va ma'lumot bitta xabarda."""
     await fill(o)
+    await stock_info(o)
     text, kb = order_text(o, note), buttons(o)
     kind, _, file_id = str(o.get("chek", "")).partition(":")
     chat = config.ADMIN_CHAT_ID
@@ -514,9 +540,9 @@ async def clear_photos(m: Message, command: CommandObject):
 
 STOCK_ASK = "➕ Stock"
 
-def product_card(p):
+def product_card(p, free=None):
     on = sheets.is_pre(p)
-    text = (f"<b>{escape(str(p['name_short']))}</b>\nStock: {sheets.num(p.get('stock')):g}\nQoldiq: {sheets.left(p):g} {escape(str(p['unit']))}\n"
+    text = (f"<b>{escape(str(p['name_short']))}</b>\nStock: {sheets.num(p.get('stock')):g}\nQoldiq: {sheets.left(p) if free is None else free:g} {escape(str(p['unit']))}\n"
             f"Sotildi: {sheets.num(p.get('sotildi')):g}\nPreorder: {'yoqilgan' if on else 'o‘chiq'}")
     return text, Kb(inline_keyboard=[
         [Btn(text=STOCK_ASK, callback_data=f"ts:{p['id']}"),
@@ -552,7 +578,7 @@ async def product_tools(c: CallbackQuery):
         await asyncio.to_thread(sheets.set_product, pid, "status", value)
         sheets.dirty = True
         p = await find_product(pid)
-    text, kb = product_card(p)
+    text, kb = product_card(p, (await asyncio.to_thread(sheets.free_stock)).get(pid))
     await c.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
 
 @router.message(admin, F.chat.type == "private", F.text, F.reply_to_message.text.startswith(STOCK_ASK))
@@ -567,7 +593,7 @@ async def stock_answer(m: Message):
         return await m.answer("Avval preorderni o'chiring, keyin stock qo'shing.")
     total = await asyncio.to_thread(sheets.add_stock, pid, qty)
     if total is None: return await m.answer("Tovar topilmadi")
-    text, kb = product_card(await find_product(pid))
+    text, kb = product_card(await find_product(pid), (await asyncio.to_thread(sheets.free_stock)).get(pid))
     await m.answer(text, reply_markup=kb, parse_mode="HTML")
 
 @router.message(Command("mijoz"), admin, F.chat.type == "private")
@@ -635,6 +661,7 @@ async def decide(c: CallbackQuery):
                 if await show_client(order, NOPAY) else
                 "<blockquote>⚠️ Mijozga xabar yetkazilmadi</blockquote>")
     await fill(order)
+    await stock_info(order)
     edit = c.message.edit_text if c.message.text else c.message.edit_caption
     try: await edit(**{"text" if c.message.text else "caption": order_text(order, note)},
                     reply_markup=buttons(order), parse_mode="HTML")

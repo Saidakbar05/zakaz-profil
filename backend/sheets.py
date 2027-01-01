@@ -1,10 +1,10 @@
-import json, logging, re, threading, time, uuid
+import hashlib, json, logging, re, threading, time, uuid
 from datetime import datetime, timedelta, timezone
 import gspread, requests
 from . import config
 
 HEADERS = {
- "Products": "id category name_short description price unit step_qty pack_info status photo_file_id photo_url sotildi stock qoldiq",
+ "Products": "id category name_short description price unit step_qty pack_info status photo_file_id photo_url sotildi stock qoldiq rasm",
  "Baza": "klient sana raqam mijoz telefon tovarlar jami holat user_id username items_json admin_id yangilandi admin_xabar yetkazish manzil tolov kalit mijoz_msg admin_msg chek taksi taksi_holat lokatsiya sorov sorov_msg xarita_manzil kuzatuv admin_chek_msg admin_chat",
  "Sorovlar": "sana user_id mijoz telefon product_id tovar miqdor birlik",
  "Mavzular": "user_id mijoz chat_id thread_id kutish savol_msg",
@@ -48,7 +48,7 @@ def sheet(title):
 
 WIDTHS = {
  "Products": {"id": 50, "category": 220, "name_short": 260, "description": 360, "price": 100, "unit": 60,
-              "step_qty": 70, "pack_info": 150, "status": 90, "stock": 90, "photo_url": 320},
+              "step_qty": 70, "pack_info": 150, "status": 90, "stock": 90, "photo_url": 320, "rasm": 100},
  "Baza": {"klient": 250, "sana": 140, "raqam": 150, "tovarlar": 340, "jami": 110, "holat": 120,
                     "yetkazish": 120, "manzil": 260, "tolov": 130},
 }
@@ -94,8 +94,30 @@ def repair():
     if old: book().batch_update({"requests": [{"deleteSheet": {"sheetId": w.id}} for w in old]})
 
 def left(p):
-    """Qoldiq = stock (jami kelgan) - sotilgan."""
-    return 0 if is_pre(p) else max(0, num(p.get("stock", 0)) - num(p.get("sotildi", 0)))
+    """Qoldiq = stock (jami kelgan) - sotilgan - band qilingan."""
+    return 0 if is_pre(p) else max(0, num(p.get("stock", 0)) - num(p.get("sotildi", 0)) - num(p.get("band", 0)))
+
+def reserved(orders):
+    """Tasdiqlangan, lekin hali berilmagan zakazlar: {tovar id: miqdor}."""
+    band = {}
+    for o in orders:
+        if o["holat"] not in (OK, ROAD): continue
+        for i in json.loads(o["items_json"] or "[]"):
+            band[str(i["id"])] = band.get(str(i["id"]), 0) + num(i["qty"])
+    return band
+
+def free_stock():
+    """Hozir sotish mumkin bo'lgan qoldiq: {tovar id: miqdor}. Preorder va stock yozilmagan tovar kirmaydi."""
+    def f():
+        orders = rows("Baza")
+        gone = reserved(orders)
+        for o in orders:
+            if o["holat"] != DONE: continue
+            for i in json.loads(o["items_json"] or "[]"):
+                gone[str(i["id"])] = gone.get(str(i["id"]), 0) + num(i["qty"])
+        return {str(p["id"]): left(p | {"sotildi": gone.get(str(p["id"]), 0)}) for p in rows("Products")
+                if not is_pre(p) and str(p.get("stock", "")) != ""}
+    return retry(f)
 
 def look(ws, meta, head, widths):
     """Bitta varaqning dizayni: sarlavha, qatorlar rangi, filtr, ustun kengligi."""
@@ -290,10 +312,12 @@ def build_report(prods, orders, requests=()):
         pre.append({"tovar": r["tovar"], "mijoz": r["mijoz"], "telefon": str(r["telefon"]), "miqdor": num(r["miqdor"]),
                     "unit": r["birlik"], "sana": str(r["sana"])})
     pre.sort(key=lambda r: (r["tovar"], r["sana"]))
+    band = reserved(orders)
     table = []
     for name, t in sorted(stats.items(), key=lambda x: -x[1]["sum"]):
         p = t["p"]
-        table.append([name, t["qty"], t["sum"], num(p.get("stock", 0)) if p else "", left(p | {"sotildi": t["qty"]}) if p else "",
+        table.append([name, t["qty"], t["sum"], num(p.get("stock", 0)) if p else "",
+                      left(p | {"sotildi": t["qty"], "band": band.get(str(p["id"]), 0)}) if p else "",
                       t["ask"] or "", len(t["who"]) or "", t["unit"]])
     totals = (len({s["raqam"] for s in sales}), sum(num(s["summa"]) for s in sales))
     return (totals, table, pre), {name: t["qty"] for name, t in stats.items()}
@@ -504,11 +528,13 @@ def report(force=False):
         for i, p in enumerate(prods, 1):
             qty = sold.get(p["name_short"], 0)
             if num(p["sotildi"]) != qty: reqs.append(_update(pws, i, head.index("sotildi"), qty))
-            now_left = left(p | {"sotildi": qty})
+            now_left = left(p | {"sotildi": qty, "band": reserved(orders).get(str(p["id"]), 0)})
             if str(p["qoldiq"]) == "" or num(p["qoldiq"]) != now_left:
                 reqs.append(_update(pws, i, head.index("qoldiq"), now_left))
         if reqs: book().batch_update({"requests": reqs})
         group_orders(sheet("Baza"), orders)
+        try: pictures()
+        except Exception: logging.exception("Rasm ustuni yozilmadi")
     retry(f)
     dirty, _built = False, time.time()
 
@@ -525,6 +551,39 @@ def add_stock(product_id, qty):
     products(fresh=True)
     dirty = True
     return total
+
+def picture_url(p):
+    """Jadvaldagi IMAGE uchun havola. Rasm almashsa "v" o'zgaradi, Google eskisini keshdan olmaydi."""
+    urls = photo_urls(p)
+    if urls and "//ibb.co/" not in urls[0]: return urls[0]
+    v = hashlib.sha256(f"{p.get('photo_url', '')}|{p.get('photo_file_id', '')}".encode()).hexdigest()[:8]
+    return f"{config.WEBAPP_URL}/img/{p['id']}?v={v}"
+
+def pictures():
+    """Products'dagi "rasm" ustuni: havola ochilmasdan katakda rasm ko'rinadi."""
+    _tabs.pop("Products", None)
+    ws = sheet("Products")
+    head = ws.row_values(1)
+    sid, reqs = ws.id, []
+    at = head.index("name_short") + 1
+    if head.index("rasm") != at:  # ustun nom yoniga ko'chadi
+        k = head.index("rasm")
+        book().batch_update({"requests": [{"moveDimension": {"source": {"sheetId": sid, "dimension": "COLUMNS",
+                             "startIndex": k, "endIndex": k + 1}, "destinationIndex": at}}]})
+        head = ws.row_values(1)
+    k = head.index("rasm")
+    now_ = ws.get_all_values(value_render_option="FORMULA")[1:]
+    for n, r in enumerate(now_, 1):
+        p = {h: v for h, v in zip(head, r) if h}
+        if str(p.get("id", "")) == "": continue
+        if isinstance(p["id"], float) and p["id"].is_integer(): p["id"] = int(p["id"])
+        formula = f'=IMAGE("{picture_url(p).replace(chr(34), "%22")}")'
+        if p.get("rasm", "") == formula: continue
+        reqs.append({"updateCells": {"rows": [{"values": [{"userEnteredValue": {"formulaValue": formula}}]}],
+                     "fields": "userEnteredValue", "start": {"sheetId": sid, "rowIndex": n, "columnIndex": k}}})
+        reqs.append({"updateDimensionProperties": {"range": {"sheetId": sid, "dimension": "ROWS",
+                     "startIndex": n, "endIndex": n + 1}, "properties": {"pixelSize": 90}, "fields": "pixelSize"}})
+    if reqs: book().batch_update({"requests": reqs})
 
 def init():
     """Yetishmagan varaq va ustunlarni o'zi qo'shadi."""
@@ -545,8 +604,11 @@ def init():
                 if extra > 0: ws.add_cols(extra)
                 ws.update(range_name=gspread.utils.rowcol_to_a1(1, len(head) + 1), values=[miss])
     retry(f)
+    try: retry(pictures)  # rasm xatosi botni to'xtatmasin
+    except Exception: logging.exception("Rasm ustuni yozilmadi")
     retry(tidy)
-    retry(view)
+    try: retry(view)  # ko'rinish xatosi ham botni to'xtatmasin
+    except Exception: logging.exception("Buyurtmalar varag'i chizilmadi")
     _tabs.clear()
     try: report(force=True)  # hisobot xatosi botni to'xtatmasin
     except Exception: logging.exception("Hisobot yangilanmadi")
@@ -642,7 +704,9 @@ def add_photo(product_id, file_id):
                         _update(ws, i + 1, head.index("photo_file_id"), ",".join(ids)),
                         _update(ws, i + 1, head.index("photo_url"), "bot")]})
                 return len(ids)
+    global dirty
     count = retry(f)
+    dirty = True  # "rasm" ustuni ham yangilansin
     products(fresh=True)
     return count
 

@@ -3,6 +3,10 @@ from urllib.parse import parse_qsl
 from fastapi import Header, HTTPException
 from . import config, sheets
 
+def pick_sign(oid):
+    """"Zakaz" sahifasi havolasining imzosi: havolasiz boshqa zakazni ochib bo'lmaydi."""
+    return hmac.new(config.BOT_TOKEN.encode(), f"yig:{oid}".encode(), hashlib.sha256).hexdigest()[:24]
+
 def current_user(x_init_data: str = Header("")):
     data = dict(parse_qsl(x_init_data, keep_blank_values=True))
     got = data.pop("hash", "")
