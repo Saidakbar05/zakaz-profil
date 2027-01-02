@@ -50,7 +50,9 @@ def stock_note(item, stock, link, held):
     free = (stock or {}).get(str(item.get("id")))
     if free is None: return ""
     # band qilingan zakazda hisob ko'rinadi: 49 − 1 = 48
-    math = f"{free + item['qty']:g} − {item['qty']:g} = " if held else ""
+    # omborda yo'q tovar ayirilmaydi: 0 bo'lsa 0 bo'lib turaveradi
+    before, free = max(0, free + item['qty']) if held else 0, max(0, free)
+    math = f"{before:g} − {before - free:g} = " if before else ""
     text = f"Omborda: {math}{free:g} {escape(str(item['unit']))}"
     return " · " + (f'<a href="{escape(link)}">{text}</a>' if link else text)
 
@@ -215,8 +217,21 @@ def payment_row(oid):
 def buttons(o):
     kb = action_buttons(o)
     if kb and o["holat"] in (sheets.NEW, sheets.OK):
-        return Kb(inline_keyboard=[[Btn(text="🧾 Zakaz", url=pick_url(o["raqam"]))], *kb.inline_keyboard])
+        return Kb(inline_keyboard=[[Btn(text="📂 Zakaz" if o.get("korildi") else "🧾 Zakaz", url=pick_url(o["raqam"]))], *kb.inline_keyboard])
     return kb
+
+async def mark_seen(oid):
+    """Admin "Zakaz"ni birinchi ochganda tugmadagi belgi 📂 ga almashadi."""
+    o = await find_order(oid)
+    if not o or o.get("korildi") or o["holat"] not in (sheets.NEW, sheets.OK): return
+    await asyncio.to_thread(sheets.update, oid, {"korildi": 1})
+    o["korildi"] = 1
+    if not o.get("admin_msg") or not o.get("admin_chat"): return
+    try:
+        await bot.edit_message_reply_markup(chat_id=int(sheets.num(o["admin_chat"])),
+                                            message_id=int(sheets.num(o["admin_msg"])), reply_markup=buttons(o))
+    except Exception:
+        logging.exception("Zakaz tugmasi yangilanmadi: %s", oid)
 
 def action_buttons(o):
     oid, state = o["raqam"], o["holat"]
@@ -545,7 +560,7 @@ STOCK_ASK = "➕ Stock"
 
 def product_card(p, free=None):
     on = sheets.is_pre(p)
-    text = (f"<b>{escape(str(p['name_short']))}</b>\nStock: {sheets.num(p.get('stock')):g}\nQoldiq: {sheets.left(p) if free is None else free:g} {escape(str(p['unit']))}\n"
+    text = (f"<b>{escape(str(p['name_short']))}</b>\nStock: {sheets.num(p.get('stock')):g}\nQoldiq: {sheets.left(p) if free is None else max(0, free):g} {escape(str(p['unit']))}\n"
             f"Sotildi: {sheets.num(p.get('sotildi')):g}\nPreorder: {'yoqilgan' if on else 'o‘chiq'}")
     return text, Kb(inline_keyboard=[
         [Btn(text=STOCK_ASK, callback_data=f"ts:{p['id']}"),

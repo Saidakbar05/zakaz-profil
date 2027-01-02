@@ -5,7 +5,7 @@ from . import config
 
 HEADERS = {
  "Products": "id category name_short description price unit step_qty pack_info status photo_file_id photo_url sotildi stock qoldiq rasm",
- "Baza": "klient sana raqam mijoz telefon tovarlar jami holat user_id username items_json admin_id yangilandi admin_xabar yetkazish manzil tolov kalit mijoz_msg admin_msg chek taksi taksi_holat lokatsiya sorov sorov_msg xarita_manzil kuzatuv admin_chek_msg admin_chat",
+ "Baza": "klient sana raqam mijoz telefon tovarlar jami holat user_id username items_json admin_id yangilandi admin_xabar yetkazish manzil tolov kalit mijoz_msg admin_msg chek taksi taksi_holat lokatsiya sorov sorov_msg xarita_manzil kuzatuv admin_chek_msg admin_chat korildi",
  "Sorovlar": "sana user_id mijoz telefon product_id tovar miqdor birlik",
  "Mavzular": "user_id mijoz chat_id thread_id kutish savol_msg",
 }
@@ -115,7 +115,8 @@ def reserved(orders):
     return band
 
 def free_stock():
-    """Hozir sotish mumkin bo'lgan qoldiq: {tovar id: miqdor}. Preorder va stock yozilmagan tovar kirmaydi."""
+    """Stock - sotilgan - band: {tovar id: miqdor}. Band stockdan ko'p bo'lsa manfiy chiqadi,
+    ko'rsatuvchi joy 0 ga tenglaydi. Preorder va stock yozilmagan tovar kirmaydi."""
     def f():
         orders = rows("Baza")
         gone = reserved(orders)
@@ -123,7 +124,7 @@ def free_stock():
             if o["holat"] != DONE: continue
             for i in json.loads(o["items_json"] or "[]"):
                 gone[str(i["id"])] = gone.get(str(i["id"]), 0) + num(i["qty"])
-        return {str(p["id"]): left(p | {"sotildi": gone.get(str(p["id"]), 0)}) for p in rows("Products")
+        return {str(p["id"]): num(p["stock"]) - num(gone.get(str(p["id"]), 0)) for p in rows("Products")
                 if not is_pre(p) and str(p.get("stock", "")) != ""}
     return retry(f)
 
