@@ -466,8 +466,10 @@ def group_orders(ws, orders):
     col, date = head.index("klient"), head.index("sana")
     latest = {}  # bitta Telegram hisobiga bitta yozuv: oxirgi ism va telefon
     for o in sorted(orders, key=lambda o: str(o["sana"])):
+        if str(o.get("user_id", "")) == "": continue  # bo'sh qatorga " · " yozilmasin
         latest[str(o["user_id"]).removesuffix(".0")] = client_label(o)
     data = ws.get_all_values(value_render_option="UNFORMATTED_VALUE")
+    if len(data) < 2: return
     uid = head.index("user_id")
     labels = [[latest.get(str(r[uid]).removesuffix(".0"), "") if len(r) > uid else ""] for r in data[1:]]
     area = {"sheetId": ws.id, "startRowIndex": 1, "endRowIndex": len(data), "startColumnIndex": 0,
