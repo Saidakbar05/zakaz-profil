@@ -260,11 +260,12 @@ def action_buttons(o):
         elif answer == "Yuborildi": first = [undo]  # mijoz javobi kutilmoqda
         else: first = [Btn(text="🚕 Taksi narxi", callback_data=f"price:{oid}"), undo]
         return Kb(inline_keyboard=yandex_delivery(o) + [first] + ([] if o.get("sorov") == "ok" or exact(o) else [[address]]))
+    refuse = [Btn(text="❌ Rad etish", callback_data=f"rx:{oid}")]  # avval "Ha / Yo'q" so'raydi
     if not taxi:
-        rows = [payment_row(oid)]
+        rows = [payment_row(oid), refuse]
     else:
         rows = [payment_row(oid)] + ([] if o.get("sorov") == "ok" or exact(o) else [[address]])
-        rows.append([Btn(text="↩️ Orqaga", callback_data=f"back:{oid}")])
+        rows.append([Btn(text="↩️ Orqaga", callback_data=f"back:{oid}"), *refuse])
     return Kb(inline_keyboard=rows)
 
 async def drop(chat, msg_id):
@@ -689,6 +690,21 @@ async def decide(c: CallbackQuery):
     if action not in ("paid", "undo", "nopay"):
         if not await show_client(order):
             await c.message.reply("⚠️ Mijozga xabar bormadi.")
+
+@router.callback_query(F.data.regexp(r"^(rx|rn):"))
+async def refuse_confirm(c: CallbackQuery):
+    """Tasdiqlangan zakazni rad etishdan oldin bir marta so'raydi."""
+    if c.from_user.id not in config.ADMIN_IDS: return await c.answer("Ruxsat yo'q", show_alert=True)
+    action, oid = c.data.split(":", 1)
+    if action == "rx":
+        await c.answer()
+        return await c.message.edit_reply_markup(reply_markup=Kb(inline_keyboard=[[
+            Btn(text="Ha, rad etaman", callback_data=f"no:{oid}"), Btn(text="Yo'q", callback_data=f"rn:{oid}")]]))
+    o = await find_order(oid)
+    await c.answer()
+    if o:
+        await fill(o)
+        await c.message.edit_reply_markup(reply_markup=buttons(o))
 
 @router.callback_query(F.data.regexp(r"^(cx|cy|cn):"))
 async def client_decide(c: CallbackQuery):

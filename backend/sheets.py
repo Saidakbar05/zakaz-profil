@@ -308,31 +308,33 @@ def view():
 
 def build_report(prods, orders, requests=()):
     """Hisobotni "Berildi" buyurtmalardan hisoblaydi (Google'ga murojaatsiz)."""
-    sales = [{"raqam": o["raqam"], "tovar": i["name"], "birlik": i["unit"], "miqdor": i["qty"], "summa": i["sum"]}
+    sales = [{"raqam": o["raqam"], "id": i.get("id", ""), "tovar": i["name"], "birlik": i["unit"], "miqdor": i["qty"], "summa": i["sum"]}
              for o in orders if o["holat"] == DONE for i in json.loads(o["items_json"] or "[]")]
-    stats = {public(p): {"unit": p["unit"], "qty": 0, "sum": 0, "p": p, "ask": 0, "who": set()}
+    # hisob tovar id bo'yicha: nom o'zgarsa ham eski sotuvlar yo'qolmaydi
+    stats = {str(p["id"]): {"name": public(p), "unit": p["unit"], "qty": 0, "sum": 0, "p": p, "ask": 0, "who": set()}
              for p in prods if p["name_short"]}
-    def item(name, unit):
-        return stats.setdefault(name, {"unit": unit, "qty": 0, "sum": 0, "p": None, "ask": 0, "who": set()})
+    def item(pid, name, unit):  # ro'yxatdan o'chirilgan tovar nomi bilan qoladi
+        return stats.setdefault(str(pid) if str(pid) in stats else f"?{name}",
+                                {"name": name, "unit": unit, "qty": 0, "sum": 0, "p": None, "ask": 0, "who": set()})
     for s in sales:
-        t = item(s["tovar"], s["birlik"])
+        t = item(s["id"], s["tovar"], s["birlik"])
         t["qty"] += num(s["miqdor"]); t["sum"] += num(s["summa"])
     pre = []
     for r in requests:  # preorder so'rovlari: zakaz emas, faqat talab
-        t = item(r["tovar"], r["birlik"])
+        t = item(r.get("product_id", ""), r["tovar"], r["birlik"])
         t["ask"] += num(r["miqdor"]); t["who"].add(r["user_id"])
         pre.append({"tovar": r["tovar"], "mijoz": r["mijoz"], "telefon": str(r["telefon"]), "miqdor": num(r["miqdor"]),
                     "unit": r["birlik"], "sana": str(r["sana"])})
     pre.sort(key=lambda r: (r["tovar"], r["sana"]))
     band = reserved(orders)
     table = []
-    for name, t in sorted(stats.items(), key=lambda x: -x[1]["sum"]):
-        p = t["p"]
+    for t in sorted(stats.values(), key=lambda t: -t["sum"]):
+        p, name = t["p"], t["name"]
         table.append([name, t["qty"], t["sum"], num(p.get("stock", 0)) if p else "",
                       left(p | {"sotildi": t["qty"], "band": band.get(str(p["id"]), 0)}) if p else "",
                       t["ask"] or "", len(t["who"]) or "", t["unit"]])
     totals = (len({s["raqam"] for s in sales}), sum(num(s["summa"]) for s in sales))
-    return (totals, table, pre), {name: t["qty"] for name, t in stats.items()}
+    return (totals, table, pre), {pid: t["qty"] for pid, t in stats.items()}
 
 def unit_fmt(v, unit):
     """96 m, 2.5 m (butun sonda ortiqcha vergul chiqmasin)."""
@@ -538,7 +540,7 @@ def report(force=False):
         hisobot(ws, meta, *table)
         pws, head, reqs = sheet("Products"), header("Products"), []
         for i, p in enumerate(prods, 1):
-            qty = sold.get(public(p), 0)
+            qty = sold.get(str(p["id"]), 0)
             if num(p["sotildi"]) != qty: reqs.append(_update(pws, i, head.index("sotildi"), qty))
             now_left = left(p | {"sotildi": qty, "band": reserved(orders).get(str(p["id"]), 0)})
             if str(p["qoldiq"]) == "" or num(p["qoldiq"]) != now_left:
